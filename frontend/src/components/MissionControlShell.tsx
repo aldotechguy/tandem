@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   Receipt,
@@ -8,17 +8,26 @@ import {
   TrendingUp,
   Trophy,
   CalendarCheck,
-  Copy,
-  Check,
   Plus,
 } from 'lucide-react';
-import type { SpaceBundle } from '../lib/api';
-import { formatCurrency } from '../lib/currency';
+import {
+  api,
+  type Account,
+  type OverviewData,
+  type SpaceBundle,
+  type TransactionItem,
+} from '../lib/api';
+import { OverviewView } from './OverviewView';
+import { LedgerView } from './LedgerView';
+import { BudgetsView } from './BudgetsView';
+import { AddEntryModal } from './AddEntryModal';
 
-const NAV_ITEMS = [
+type TabId = 'overview' | 'ledger' | 'budgets' | 'bills' | 'goals' | 'ventures' | 'quests' | 'money-date';
+
+const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof LayoutDashboard; sprint?: string }> = [
   { id: 'overview', label: 'Mission Control', icon: LayoutDashboard },
-  { id: 'ledger', label: 'Ledger & CSV', icon: Receipt, sprint: 'S2' },
-  { id: 'budgets', label: 'Budgets & Cash Flow', icon: PieChart, sprint: 'S2' },
+  { id: 'ledger', label: 'Ledger & CSV', icon: Receipt },
+  { id: 'budgets', label: 'Budgets & Cash Flow', icon: PieChart },
   { id: 'bills', label: 'Pool & Bills', icon: Wallet, sprint: 'S3' },
   { id: 'goals', label: 'Goals & Debts', icon: Target, sprint: 'S3' },
   { id: 'ventures', label: 'Ventures & ROI', icon: TrendingUp, sprint: 'S3' },
@@ -27,14 +36,28 @@ const NAV_ITEMS = [
 ];
 
 export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
-  const { space, members } = bundle;
-  const [copied, setCopied] = useState(false);
+  const { space } = bundle;
+  const [activeTab, setActiveTab] = useState<TabId>('overview');
+  const [monthKey, setMonthKey] = useState(() => new Date().toISOString().slice(0, 7));
+  const [overview, setOverview] = useState<OverviewData | null>(null);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [transactions, setTransactions] = useState<TransactionItem[]>([]);
+  const [showAddModal, setShowAddModal] = useState(false);
 
-  function copyCode() {
-    navigator.clipboard?.writeText(space.invite_code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
-  }
+  const refreshData = useCallback(async () => {
+    const [ov, accts, txs] = await Promise.all([
+      api.getOverview(monthKey),
+      api.getAccounts(),
+      api.getTransactions(monthKey),
+    ]);
+    setOverview(ov);
+    setAccounts(accts.accounts);
+    setTransactions(txs.transactions);
+  }, [monthKey]);
+
+  useEffect(() => {
+    refreshData().catch(() => undefined);
+  }, [refreshData]);
 
   return (
     <div className="min-h-screen bg-[#090D12] text-[#F1F5F9] flex">
@@ -45,21 +68,28 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
           </div>
           <div className="text-lg font-bold tracking-tight mt-0.5">{space.name}</div>
           <div className="text-xs text-[#94A3B8] mt-0.5">
-            {space.currency} · {space.member_count}/2 Partners
+            {space.currency} · {space.member_count}/2 Partners · Code{' '}
+            <span className="font-mono-num text-emerald-400">{space.invite_code}</span>
           </div>
         </div>
 
         <nav className="space-y-1 flex-1">
-          {NAV_ITEMS.map((item, idx) => {
+          {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
-            const active = idx === 0;
+            const active = activeTab === item.id;
+            const disabled = Boolean(item.sprint);
             return (
-              <div
+              <button
                 key={item.id}
-                className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-sm ${
+                type="button"
+                disabled={disabled}
+                onClick={() => setActiveTab(item.id)}
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm transition ${
                   active
                     ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium'
-                    : 'text-[#94A3B8]'
+                    : disabled
+                      ? 'text-[#64748B] cursor-not-allowed'
+                      : 'text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#17202E]'
                 }`}
               >
                 <span className="flex items-center gap-2.5">
@@ -69,104 +99,71 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
                 {item.sprint && (
                   <span className="text-[10px] font-mono-num text-[#64748B]">{item.sprint}</span>
                 )}
-              </div>
+              </button>
             );
           })}
         </nav>
 
         <div className="pt-4 border-t border-[#1F2A3A] text-xs text-[#94A3B8]">
-          Rank 1 · First Alignment · <span className="font-mono-num text-emerald-400">{space.xp_total} XP</span>
+          Rank 1 · First Alignment ·{' '}
+          <span className="font-mono-num text-emerald-400">{space.xp_total} XP</span>
         </div>
       </aside>
 
-      <main className="flex-1 flex flex-col">
-        <header className="h-16 border-b border-[#1F2A3A] bg-[#111722]/60 px-6 flex items-center justify-between">
-          <div className="text-sm font-medium text-[#94A3B8]">
-            Sprint 1 · Foundation &amp; Partner Pairing
+      <main className="flex-1 flex flex-col min-w-0">
+        <header className="h-16 border-b border-[#1F2A3A] bg-[#111722]/60 px-6 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <input
+              type="month"
+              value={monthKey}
+              onChange={(e) => setMonthKey(e.target.value)}
+              className="bg-[#090D12] border border-[#1F2A3A] rounded-xl px-3 py-1.5 text-xs font-mono-num"
+            />
           </div>
+
           <button
             type="button"
-            disabled
-            title="Available in Sprint 2"
-            className="px-4 py-2 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-semibold flex items-center gap-1.5 cursor-not-allowed"
+            onClick={() => setShowAddModal(true)}
+            className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#090D12] text-xs font-semibold flex items-center gap-1.5 transition"
           >
             <Plus className="h-3.5 w-3.5" />
-            Add Entry (Sprint 2)
+            Add Entry
           </button>
         </header>
 
-        <div className="p-6 max-w-5xl w-full mx-auto space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-[#111722] border border-[#1F2A3A] rounded-2xl p-5">
-              <div className="text-xs text-[#94A3B8]">Monthly Pool Target</div>
-              <div className="text-2xl font-bold font-mono-num mt-1">
-                {formatCurrency(space.monthly_pool_target_cents, space.currency)}
-              </div>
+        <div className="p-6 max-w-6xl w-full mx-auto">
+          {!overview ? (
+            <div className="py-16 text-center text-xs text-[#94A3B8]">
+              Loading Mission Control telemetry...
             </div>
-            <div className="bg-[#111722] border border-[#1F2A3A] rounded-2xl p-5">
-              <div className="text-xs text-[#94A3B8]">Paired Partners</div>
-              <div className="text-2xl font-bold font-mono-num mt-1">
-                {space.member_count} / 2
-              </div>
-            </div>
-            <div className="bg-[#111722] border border-[#1F2A3A] rounded-2xl p-5 flex items-center justify-between">
-              <div>
-                <div className="text-xs text-[#94A3B8]">Partner Invite Code</div>
-                <div className="text-xl font-bold font-mono-num tracking-widest text-emerald-400 mt-1">
-                  {space.invite_code}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={copyCode}
-                className="p-2.5 rounded-xl bg-[#17202E] border border-[#1F2A3A] hover:border-emerald-500/40 text-[#F1F5F9]"
-                aria-label="Copy invite code"
-              >
-                {copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
-              </button>
-            </div>
-          </div>
-
-          <section className="bg-[#111722] border border-[#1F2A3A] rounded-2xl p-6">
-            <h2 className="text-base font-semibold mb-4">Partner Roles &amp; Pool Standing</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {members.map((m) => (
-                <div
-                  key={m.user_id}
-                  className="bg-[#17202E] border border-[#1F2A3A] rounded-xl p-4 flex items-center justify-between"
-                >
-                  <div>
-                    <div className="font-semibold text-sm">{m.display_name}</div>
-                    <div className="text-xs text-[#94A3B8]">{m.email}</div>
-                    <div className="text-xs text-emerald-400 mt-1 capitalize">
-                      {m.pool_role === 'dependent'
-                        ? 'Dependent Partner · ₦0 Obligation'
-                        : 'Contributor'}
-                    </div>
-                  </div>
-                  <div className="text-right font-mono-num text-xs">
-                    {m.pool_role === 'contributor' ? (
-                      <>
-                        <div className="text-[#94A3B8]">Target</div>
-                        <div className="text-sm font-semibold">
-                          {formatCurrency(m.monthly_contribution_target_cents, space.currency)}
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="text-[#94A3B8]">Allowance</div>
-                        <div className="text-sm font-semibold">
-                          {formatCurrency(m.monthly_allowance_cents, space.currency)}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
+          ) : activeTab === 'overview' ? (
+            <OverviewView currency={space.currency} overview={overview} />
+          ) : activeTab === 'ledger' ? (
+            <LedgerView
+              currency={space.currency}
+              monthKey={monthKey}
+              transactions={transactions}
+            />
+          ) : (
+            <BudgetsView
+              currency={space.currency}
+              budgets={overview.budgets}
+              onBudgetCreated={refreshData}
+            />
+          )}
         </div>
       </main>
+
+      {showAddModal && overview && (
+        <AddEntryModal
+          currency={space.currency}
+          monthKey={monthKey}
+          accounts={accounts}
+          budgets={overview.budgets}
+          onClose={() => setShowAddModal(false)}
+          onSaved={refreshData}
+        />
+      )}
     </div>
   );
 }
