@@ -21,6 +21,7 @@ test-results/
 # Cloudflare Wrangler
 .wrangler/
 .dev.vars
+python_modules/
 *.db
 *.sqlite
 

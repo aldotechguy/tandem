@@ -1,5 +1,5 @@
 name = "tandem-mission-control"
-main = "src/tandem/worker.py"
+main = "src/entry.py"
 compatibility_date = "2025-11-01"
 compatibility_flags = ["python_workers"]
 
@@ -9,9 +9,9 @@ binding = "ASSETS"
 not_found_handling = "single-page-application"
 
 [[d1_databases]]
-binding = "DB"
+binding = "tandem_db"
 database_name = "tandem-db"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "1ca7af9d-b187-4646-ba25-a169b1d12046"
 
 [vars]
 ENVIRONMENT = "development"
