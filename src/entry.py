@@ -4,11 +4,14 @@ import json
 import traceback
 from typing import Any
 
-from workers import Response, WorkerEntrypoint
+from workers import Response, WorkerEntrypoint, asgi
+
+from tandem.app import create_app
+from tandem.db import D1Database
 
 
 class Default(WorkerEntrypoint):
-    """Cloudflare Python Worker entrypoint."""
+    """Cloudflare Python Worker entrypoint (zero-dependency pure Python ASGI)."""
 
     async def fetch(self, request: Any) -> Any:
         url = str(request.url)
@@ -17,13 +20,6 @@ class Default(WorkerEntrypoint):
             return await self.env.ASSETS.fetch(request)
 
         try:
-            # Lazy-import inside fetch() because FastAPI/OpenTelemetry calls uuid4()
-            # at import time, which Cloudflare Workers forbids during top-level startup.
-            from workers import asgi
-
-            from tandem.app import create_app
-            from tandem.db import D1Database
-
             d1 = getattr(self.env, "tandem_db", None) or getattr(self.env, "DB", None)
             app = create_app(
                 db=D1Database(d1),
