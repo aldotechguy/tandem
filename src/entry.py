@@ -4,9 +4,6 @@ from typing import Any
 
 from workers import WorkerEntrypoint
 
-from tandem.app import create_app
-from tandem.db import D1Database
-
 
 class Default(WorkerEntrypoint):
     """Cloudflare Python Worker entrypoint."""
@@ -17,7 +14,12 @@ class Default(WorkerEntrypoint):
         if not path.startswith("/api/"):
             return await self.env.ASSETS.fetch(request)
 
+        # Lazy-import inside fetch() because FastAPI/OpenTelemetry calls uuid4()
+        # at import time, which Cloudflare Workers forbids during top-level startup.
         import asgi  # Provided by Cloudflare Python Workers runtime
+
+        from tandem.app import create_app
+        from tandem.db import D1Database
 
         d1 = getattr(self.env, "tandem_db", None) or getattr(self.env, "DB", None)
         app = create_app(
