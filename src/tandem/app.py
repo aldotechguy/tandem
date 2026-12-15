@@ -559,6 +559,52 @@ def create_app(
         budget = await db.fetch_one("SELECT * FROM budgets WHERE id = ?", (budget_id,))
         return json_response({"budget": budget}, status_code=201)
 
+    async def update_budget(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user)
+        budget_id = req.params["budget_id"]
+        existing = await db.fetch_one(
+            "SELECT * FROM budgets WHERE id = ? AND space_id = ? AND is_archived = 0",
+            (budget_id, space_id),
+        )
+        if existing is None:
+            raise APIError(404, "Supply Pack not found")
+        data = req.json()
+        name = (
+            require_str(data, "name", min_len=1, max_len=60).strip()
+            if data.get("name") is not None
+            else existing["name"]
+        )
+        bucket = (
+            require_enum(data, "bucket", {"needs", "wants", "future"})
+            if data.get("bucket") is not None
+            else existing["bucket"]
+        )
+        cap = (
+            require_int(data, "monthly_cap_cents", min_val=0, max_val=MAX_CENTS)
+            if data.get("monthly_cap_cents") is not None
+            else existing["monthly_cap_cents"]
+        )
+        await db.execute(
+            "UPDATE budgets SET name = ?, bucket = ?, monthly_cap_cents = ? WHERE id = ?",
+            (name, bucket, cap, budget_id),
+        )
+        updated = await db.fetch_one("SELECT * FROM budgets WHERE id = ?", (budget_id,))
+        return json_response({"budget": updated})
+
+    async def delete_budget(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user)
+        budget_id = req.params["budget_id"]
+        existing = await db.fetch_one(
+            "SELECT * FROM budgets WHERE id = ? AND space_id = ?",
+            (budget_id, space_id),
+        )
+        if existing is None:
+            raise APIError(404, "Supply Pack not found")
+        await db.execute("UPDATE budgets SET is_archived = 1 WHERE id = ?", (budget_id,))
+        return json_response({"deleted": True, "id": budget_id})
+
     async def list_transactions(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
         space_id = await _require_active_space_id(user)
@@ -635,6 +681,142 @@ def create_app(
         await _award_xp_and_streak(space_id, user["id"], tx_type)
         tx = await db.fetch_one("SELECT * FROM transactions WHERE id = ?", (tx_id,))
         return json_response({"transaction": tx}, status_code=201)
+
+    async def _tx_cascade(tx: dict, space_id: str, direction: int, now: str) -> None:
+        """Apply (direction=+1) or reverse (direction=-1) a transaction's side effects."""
+        amt = tx["amount_cents"] * direction
+        tx_type = tx["type"]
+        acct_id = tx.get("account_id")
+        if acct_id and not tx.get("paid_out_of_pocket"):
+            if tx_type in {"pool_deposit", "venture_return", "transfer"}:
+                delta = amt
+            else:
+                delta = -amt
+            await db.execute(
+                "UPDATE accounts SET balance_cents = balance_cents + ?, updated_at = ? "
+                "WHERE id = ? AND space_id = ?",
+                (delta, now, acct_id, space_id),
+            )
+            if tx_type == "transfer" and "source=pool" in (tx.get("notes") or ""):
+                pool_acct = await db.fetch_one(
+                    "SELECT id FROM accounts WHERE space_id = ? AND is_shared = 1 LIMIT 1",
+                    (space_id,),
+                )
+                if pool_acct is not None:
+                    await db.execute(
+                        "UPDATE accounts SET balance_cents = balance_cents - ?, updated_at = ? "
+                        "WHERE id = ?",
+                        (amt, now, pool_acct["id"]),
+                    )
+
+        goal_id = tx.get("linked_goal_id")
+        if goal_id:
+            goal = await db.fetch_one("SELECT * FROM goals WHERE id = ?", (goal_id,))
+            if goal is not None:
+                new_cur = max(0, goal["current_cents"] + amt)
+                new_status = "completed" if new_cur >= goal["target_cents"] else "active"
+                await db.execute(
+                    "UPDATE goals SET current_cents = ?, status = ? WHERE id = ?",
+                    (new_cur, new_status, goal_id),
+                )
+
+        debt_id = tx.get("linked_debt_id")
+        if debt_id:
+            debt = await db.fetch_one("SELECT * FROM debts WHERE id = ?", (debt_id,))
+            if debt is not None:
+                new_bal = max(0, debt["current_balance_cents"] - amt)
+                await db.execute(
+                    "UPDATE debts SET current_balance_cents = ?, updated_at = ? WHERE id = ?",
+                    (new_bal, now, debt_id),
+                )
+
+        venture_id = tx.get("linked_venture_id")
+        if venture_id:
+            if tx_type == "venture_capital":
+                await db.execute(
+                    "UPDATE ventures SET invested_cents = MAX(0, invested_cents + ?), "
+                    "updated_at = ? WHERE id = ?",
+                    (amt, now, venture_id),
+                )
+            elif tx_type == "venture_return":
+                await db.execute(
+                    "UPDATE ventures SET "
+                    "realized_return_cents = MAX(0, realized_return_cents + ?), "
+                    "updated_at = ? WHERE id = ?",
+                    (amt, now, venture_id),
+                )
+
+    async def update_transaction(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user)
+        tx_id = req.params["tx_id"]
+        old_tx = await db.fetch_one(
+            "SELECT * FROM transactions WHERE id = ? AND space_id = ?",
+            (tx_id, space_id),
+        )
+        if old_tx is None:
+            raise APIError(404, "Transaction not found")
+
+        data = req.json()
+        new_amount = (
+            require_int(data, "amount_cents", gt_val=0, max_val=MAX_CENTS)
+            if data.get("amount_cents") is not None
+            else old_tx["amount_cents"]
+        )
+        new_title = (
+            require_str(data, "title", min_len=1, max_len=120).strip()
+            if data.get("title") is not None
+            else old_tx["title"]
+        )
+        new_cat = (
+            optional_str(data, "category_id")
+            if "category_id" in data
+            else old_tx.get("category_id")
+        )
+        new_acct = (
+            optional_str(data, "account_id")
+            if "account_id" in data
+            else old_tx.get("account_id")
+        )
+        new_month = (
+            require_month_key(data, "month_key")
+            if data.get("month_key") is not None
+            else old_tx["month_key"]
+        )
+        new_notes = (
+            require_str(data, "notes", default="", max_len=500)
+            if "notes" in data
+            else old_tx.get("notes", "")
+        )
+
+        now = _now_iso()
+        await _tx_cascade(old_tx, space_id, -1, now)
+
+        await db.execute(
+            """
+            UPDATE transactions SET amount_cents = ?, title = ?, category_id = ?,
+            account_id = ?, month_key = ?, notes = ? WHERE id = ?
+            """,
+            (new_amount, new_title, new_cat, new_acct, new_month, new_notes, tx_id),
+        )
+        new_tx = await db.fetch_one("SELECT * FROM transactions WHERE id = ?", (tx_id,))
+        assert new_tx is not None
+        await _tx_cascade(new_tx, space_id, 1, now)
+        return json_response({"transaction": new_tx})
+
+    async def delete_transaction(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user)
+        tx_id = req.params["tx_id"]
+        old_tx = await db.fetch_one(
+            "SELECT * FROM transactions WHERE id = ? AND space_id = ?",
+            (tx_id, space_id),
+        )
+        if old_tx is None:
+            raise APIError(404, "Transaction not found")
+        await _tx_cascade(old_tx, space_id, -1, _now_iso())
+        await db.execute("DELETE FROM transactions WHERE id = ?", (tx_id,))
+        return json_response({"deleted": True, "id": tx_id})
 
     async def export_transactions_csv(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
@@ -877,6 +1059,58 @@ def create_app(
         updated = await db.fetch_one("SELECT * FROM bills WHERE id = ?", (bill_id,))
         return json_response({"bill": updated})
 
+    async def update_bill(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user)
+        bill_id = req.params["bill_id"]
+        existing = await db.fetch_one(
+            "SELECT * FROM bills WHERE id = ? AND space_id = ?",
+            (bill_id, space_id),
+        )
+        if existing is None:
+            raise APIError(404, "Bill not found")
+        data = req.json()
+        title = (
+            require_str(data, "title", min_len=1, max_len=80).strip()
+            if data.get("title") is not None
+            else existing["title"]
+        )
+        amount_cents = (
+            require_int(data, "amount_cents", gt_val=0, max_val=MAX_CENTS)
+            if data.get("amount_cents") is not None
+            else existing["amount_cents"]
+        )
+        due_day = (
+            require_int(data, "due_day", min_val=1, max_val=31)
+            if data.get("due_day") is not None
+            else existing["due_day"]
+        )
+        acct_id = (
+            optional_str(data, "account_id")
+            if "account_id" in data
+            else existing.get("account_id")
+        )
+        await db.execute(
+            "UPDATE bills SET title = ?, amount_cents = ?, due_day = ?, account_id = ? "
+            "WHERE id = ?",
+            (title, amount_cents, due_day, acct_id, bill_id),
+        )
+        updated = await db.fetch_one("SELECT * FROM bills WHERE id = ?", (bill_id,))
+        return json_response({"bill": updated})
+
+    async def delete_bill(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user)
+        bill_id = req.params["bill_id"]
+        existing = await db.fetch_one(
+            "SELECT * FROM bills WHERE id = ? AND space_id = ?",
+            (bill_id, space_id),
+        )
+        if existing is None:
+            raise APIError(404, "Bill not found")
+        await db.execute("DELETE FROM bills WHERE id = ?", (bill_id,))
+        return json_response({"deleted": True, "id": bill_id})
+
     # --- Goals ---
     async def list_goals(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
@@ -958,6 +1192,58 @@ def create_app(
         await _award_xp_and_streak(space_id, user["id"], "goal_contribution")
         updated = await db.fetch_one("SELECT * FROM goals WHERE id = ?", (goal_id,))
         return json_response({"goal": updated})
+
+    async def update_goal(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user)
+        goal_id = req.params["goal_id"]
+        existing = await db.fetch_one(
+            "SELECT * FROM goals WHERE id = ? AND space_id = ?",
+            (goal_id, space_id),
+        )
+        if existing is None:
+            raise APIError(404, "Goal not found")
+        data = req.json()
+        title = (
+            require_str(data, "title", min_len=1, max_len=80).strip()
+            if data.get("title") is not None
+            else existing["title"]
+        )
+        target_cents = (
+            require_int(data, "target_cents", gt_val=0, max_val=MAX_CENTS)
+            if data.get("target_cents") is not None
+            else existing["target_cents"]
+        )
+        monthly_target_cents = (
+            require_int(data, "monthly_target_cents", min_val=0, max_val=MAX_CENTS)
+            if data.get("monthly_target_cents") is not None
+            else existing["monthly_target_cents"]
+        )
+        new_status = "completed" if existing["current_cents"] >= target_cents else "active"
+        await db.execute(
+            "UPDATE goals SET title = ?, target_cents = ?, monthly_target_cents = ?, "
+            "status = ? WHERE id = ?",
+            (title, target_cents, monthly_target_cents, new_status, goal_id),
+        )
+        updated = await db.fetch_one("SELECT * FROM goals WHERE id = ?", (goal_id,))
+        return json_response({"goal": updated})
+
+    async def delete_goal(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user)
+        goal_id = req.params["goal_id"]
+        existing = await db.fetch_one(
+            "SELECT * FROM goals WHERE id = ? AND space_id = ?",
+            (goal_id, space_id),
+        )
+        if existing is None:
+            raise APIError(404, "Goal not found")
+        await db.execute(
+            "UPDATE transactions SET linked_goal_id = NULL WHERE linked_goal_id = ?",
+            (goal_id,),
+        )
+        await db.execute("DELETE FROM goals WHERE id = ?", (goal_id,))
+        return json_response({"deleted": True, "id": goal_id})
 
     # --- Debts & Payoff Simulator ---
     async def list_debts(req: RequestContext) -> ResponsePayload:
@@ -1058,6 +1344,62 @@ def create_app(
         await _award_xp_and_streak(space_id, user["id"], "debt_payment")
         updated = await db.fetch_one("SELECT * FROM debts WHERE id = ?", (debt_id,))
         return json_response({"debt": updated})
+
+    async def update_debt(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user)
+        debt_id = req.params["debt_id"]
+        existing = await db.fetch_one(
+            "SELECT * FROM debts WHERE id = ? AND space_id = ?",
+            (debt_id, space_id),
+        )
+        if existing is None:
+            raise APIError(404, "Debt not found")
+        data = req.json()
+        name = (
+            require_str(data, "name", min_len=1, max_len=80).strip()
+            if data.get("name") is not None
+            else existing["name"]
+        )
+        cur_bal = (
+            require_int(data, "current_balance_cents", min_val=0, max_val=MAX_CENTS)
+            if data.get("current_balance_cents") is not None
+            else existing["current_balance_cents"]
+        )
+        apr = (
+            require_float(data, "apr_percent", min_val=0.0, max_val=200.0)
+            if data.get("apr_percent") is not None
+            else existing["apr_percent"]
+        )
+        min_pay = (
+            require_int(data, "minimum_payment_cents", min_val=0, max_val=MAX_CENTS)
+            if data.get("minimum_payment_cents") is not None
+            else existing["minimum_payment_cents"]
+        )
+        await db.execute(
+            "UPDATE debts SET name = ?, current_balance_cents = ?, apr_percent = ?, "
+            "minimum_payment_cents = ?, updated_at = ? WHERE id = ?",
+            (name, cur_bal, apr, min_pay, _now_iso(), debt_id),
+        )
+        updated = await db.fetch_one("SELECT * FROM debts WHERE id = ?", (debt_id,))
+        return json_response({"debt": updated})
+
+    async def delete_debt(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user)
+        debt_id = req.params["debt_id"]
+        existing = await db.fetch_one(
+            "SELECT * FROM debts WHERE id = ? AND space_id = ?",
+            (debt_id, space_id),
+        )
+        if existing is None:
+            raise APIError(404, "Debt not found")
+        await db.execute(
+            "UPDATE transactions SET linked_debt_id = NULL WHERE linked_debt_id = ?",
+            (debt_id,),
+        )
+        await db.execute("DELETE FROM debts WHERE id = ?", (debt_id,))
+        return json_response({"deleted": True, "id": debt_id})
 
     async def simulate_debts(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
@@ -1259,6 +1601,58 @@ def create_app(
         assert updated is not None
         return json_response({"venture": _enrich_venture(updated)})
 
+    async def update_venture(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user)
+        venture_id = req.params["venture_id"]
+        existing = await db.fetch_one(
+            "SELECT * FROM ventures WHERE id = ? AND space_id = ?",
+            (venture_id, space_id),
+        )
+        if existing is None:
+            raise APIError(404, "Venture not found")
+        data = req.json()
+        name = (
+            require_str(data, "name", min_len=1, max_len=80).strip()
+            if data.get("name") is not None
+            else existing["name"]
+        )
+        v_status = (
+            require_enum(data, "status", {"active", "exited", "paused"})
+            if data.get("status") is not None
+            else existing["status"]
+        )
+        val_cents = (
+            require_int(data, "current_valuation_cents", min_val=0, max_val=MAX_CENTS)
+            if data.get("current_valuation_cents") is not None
+            else existing["current_valuation_cents"]
+        )
+        await db.execute(
+            "UPDATE ventures SET name = ?, status = ?, current_valuation_cents = ?, "
+            "updated_at = ? WHERE id = ?",
+            (name, v_status, val_cents, _now_iso(), venture_id),
+        )
+        updated = await db.fetch_one("SELECT * FROM ventures WHERE id = ?", (venture_id,))
+        assert updated is not None
+        return json_response({"venture": _enrich_venture(updated)})
+
+    async def delete_venture(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user)
+        venture_id = req.params["venture_id"]
+        existing = await db.fetch_one(
+            "SELECT * FROM ventures WHERE id = ? AND space_id = ?",
+            (venture_id, space_id),
+        )
+        if existing is None:
+            raise APIError(404, "Venture not found")
+        await db.execute(
+            "UPDATE transactions SET linked_venture_id = NULL WHERE linked_venture_id = ?",
+            (venture_id,),
+        )
+        await db.execute("DELETE FROM ventures WHERE id = ?", (venture_id,))
+        return json_response({"deleted": True, "id": venture_id})
+
     # --- Gamification, Kudos & Money Date ---
     async def get_gamification(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
@@ -1446,22 +1840,34 @@ def create_app(
     app.add_route("POST", "/api/partners/{user_id}/fund", fund_partner_wallet)
     app.add_route("GET", "/api/budgets", list_budgets)
     app.add_route("POST", "/api/budgets", create_budget)
+    app.add_route("PATCH", "/api/budgets/{budget_id}", update_budget)
+    app.add_route("DELETE", "/api/budgets/{budget_id}", delete_budget)
     app.add_route("GET", "/api/transactions/export.csv", export_transactions_csv)
     app.add_route("GET", "/api/transactions", list_transactions)
     app.add_route("POST", "/api/transactions", create_transaction)
+    app.add_route("PATCH", "/api/transactions/{tx_id}", update_transaction)
+    app.add_route("DELETE", "/api/transactions/{tx_id}", delete_transaction)
     app.add_route("GET", "/api/overview", get_overview)
     app.add_route("GET", "/api/bills", list_bills)
     app.add_route("POST", "/api/bills", create_bill)
+    app.add_route("PATCH", "/api/bills/{bill_id}", update_bill)
+    app.add_route("DELETE", "/api/bills/{bill_id}", delete_bill)
     app.add_route("POST", "/api/bills/{bill_id}/pay", pay_bill)
     app.add_route("GET", "/api/goals", list_goals)
     app.add_route("POST", "/api/goals", create_goal)
+    app.add_route("PATCH", "/api/goals/{goal_id}", update_goal)
+    app.add_route("DELETE", "/api/goals/{goal_id}", delete_goal)
     app.add_route("POST", "/api/goals/{goal_id}/contribute", contribute_goal)
     app.add_route("GET", "/api/debts/simulate", simulate_debts)
     app.add_route("GET", "/api/debts", list_debts)
     app.add_route("POST", "/api/debts", create_debt)
+    app.add_route("PATCH", "/api/debts/{debt_id}", update_debt)
+    app.add_route("DELETE", "/api/debts/{debt_id}", delete_debt)
     app.add_route("POST", "/api/debts/{debt_id}/pay", pay_debt)
     app.add_route("GET", "/api/ventures", list_ventures)
     app.add_route("POST", "/api/ventures", create_venture)
+    app.add_route("PATCH", "/api/ventures/{venture_id}", update_venture)
+    app.add_route("DELETE", "/api/ventures/{venture_id}", delete_venture)
     app.add_route("POST", "/api/ventures/{venture_id}/capital", deploy_venture_capital)
     app.add_route("POST", "/api/ventures/{venture_id}/return", log_venture_return)
     app.add_route("POST", "/api/ventures/{venture_id}/valuation", update_venture_valuation)
