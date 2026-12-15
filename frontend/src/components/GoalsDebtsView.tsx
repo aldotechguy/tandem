@@ -14,7 +14,7 @@ interface Props {
 
 export function GoalsDebtsView({ currency, monthKey, goals, debts, accounts, onRefresh }: Props) {
   const [strategy, setStrategy] = useState<'avalanche' | 'snowball'>('avalanche');
-  const [extraPay, setExtraPay] = useState('50000');
+  const [extraPay, setExtraPay] = useState('0');
   const [sim, setSim] = useState<DebtSimulation | null>(null);
 
   const [goalTitle, setGoalTitle] = useState('');
@@ -87,7 +87,8 @@ export function GoalsDebtsView({ currency, monthKey, goals, debts, accounts, onR
                     type="button"
                     onClick={async () => {
                       await api.contributeGoal(g.id, {
-                        amount_cents: g.monthly_target_cents || 1_000_000,
+                        amount_cents:
+                          g.monthly_target_cents || Math.max(100, Math.round(g.target_cents / 12)),
                         account_id: accounts[0]?.id ?? null,
                         month_key: monthKey,
                       });

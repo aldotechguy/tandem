@@ -170,7 +170,9 @@ export function OverviewView({ currency, overview, gamification }: Props) {
                   <div>
                     <div className="font-medium text-[#F4EFE6]">{p.display_name}</div>
                     <div className="text-[11px] text-[#A39B8F]">
-                      {p.pool_role === 'dependent' ? 'Dependent · ₦0 target' : 'Contributor'}
+                      {p.pool_role === 'dependent'
+                        ? `Dependent · ${formatCurrency(0, currency)} target`
+                        : 'Contributor'}
                     </div>
                   </div>
                 </div>

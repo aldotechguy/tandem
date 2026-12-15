@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ShieldCheck, Users, Sparkles, ArrowRight } from 'lucide-react';
 import type { CurrencyCode } from '../lib/currency';
-import { parseMajorToCents } from '../lib/currency';
+import { formatCurrency, parseMajorToCents } from '../lib/currency';
 import type { PoolRole, SpaceBundle } from '../lib/api';
 import { api } from '../lib/api';
 
@@ -186,7 +186,9 @@ export function PairingOnboarding({ userEmail, onPaired }: Props) {
                 }`}
               >
                 <div className="text-sm font-semibold">Dependent Partner</div>
-                <div className="text-xs text-[#A39B8F] mt-0.5">₦0 expectation · Equal XP</div>
+                <div className="text-xs text-[#A39B8F] mt-0.5">
+                  {formatCurrency(0, currency)} expectation · Equal XP
+                </div>
               </button>
             </div>
           </div>
