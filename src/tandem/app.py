@@ -157,6 +157,72 @@ def create_app(
     async def get_me(req: RequestContext) -> ResponsePayload:
         return json_response(await current_user(req))
 
+    async def update_profile(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        data = req.json()
+
+        display_name = user["display_name"]
+        if "display_name" in data and data["display_name"] is not None:
+            display_name = require_str(data, "display_name", min_len=1, max_len=60).strip()
+            if not display_name:
+                raise APIError(422, "display_name cannot be empty")
+
+        gender_theme = user.get("gender_theme", "neutral")
+        if "gender_theme" in data and data["gender_theme"] is not None:
+            gender_theme = require_enum(
+                data, "gender_theme", {"masculine", "feminine", "neutral"}
+            )
+
+        await db.execute(
+            "UPDATE users SET display_name = ?, gender_theme = ? WHERE id = ?",
+            (display_name, gender_theme, user["id"]),
+        )
+
+        space_id = user.get("active_space_id")
+        if space_id:
+            member = await db.fetch_one(
+                "SELECT * FROM members WHERE space_id = ? AND user_id = ?",
+                (space_id, user["id"]),
+            )
+            if member is not None:
+                pool_role = member["pool_role"]
+                if "pool_role" in data and data["pool_role"] is not None:
+                    pool_role = require_enum(data, "pool_role", {"contributor", "dependent"})
+                target_cents = member["monthly_contribution_target_cents"]
+                if (
+                    "monthly_contribution_target_cents" in data
+                    and data["monthly_contribution_target_cents"] is not None
+                ):
+                    target_cents = require_int(
+                        data, "monthly_contribution_target_cents", min_val=0, max_val=MAX_CENTS
+                    )
+                allowance_cents = member["monthly_allowance_cents"]
+                if (
+                    "monthly_allowance_cents" in data
+                    and data["monthly_allowance_cents"] is not None
+                ):
+                    allowance_cents = require_int(
+                        data, "monthly_allowance_cents", min_val=0, max_val=MAX_CENTS
+                    )
+                await db.execute(
+                    """
+                    UPDATE members SET display_name = ?, pool_role = ?,
+                    monthly_contribution_target_cents = ?, monthly_allowance_cents = ?
+                    WHERE space_id = ? AND user_id = ?
+                    """,
+                    (
+                        display_name,
+                        pool_role,
+                        target_cents,
+                        allowance_cents,
+                        space_id,
+                        user["id"],
+                    ),
+                )
+
+        updated_user = await db.fetch_one("SELECT * FROM users WHERE id = ?", (user["id"],))
+        return json_response({"user": updated_user})
+
     # --- Spaces & Pairing ---
     async def create_space(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
@@ -1257,6 +1323,7 @@ def create_app(
     # Register all routes (order static routes before parameterized routes)
     app.add_route("GET", "/api/health", health)
     app.add_route("GET", "/api/me", get_me)
+    app.add_route("PATCH", "/api/profile", update_profile)
     app.add_route("POST", "/api/spaces", create_space)
     app.add_route("POST", "/api/spaces/join", join_space)
     app.add_route("GET", "/api/spaces/current", get_current_space)

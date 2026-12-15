@@ -8,6 +8,7 @@ import {
 } from './offline';
 
 export type PoolRole = 'contributor' | 'dependent';
+export type GenderTheme = 'masculine' | 'feminine' | 'neutral';
 export type BucketType = 'needs' | 'wants' | 'future';
 export type TransactionType =
   | 'expense'
@@ -23,6 +24,7 @@ export interface UserProfile {
   email: string;
   display_name: string;
   active_space_id: string | null;
+  gender_theme?: GenderTheme;
 }
 
 export interface Space {
@@ -287,6 +289,17 @@ export async function syncOfflineOutbox(): Promise<{ synced: number; remaining: 
 
 export const api = {
   getMe: () => cachedGet<UserProfile>('me', '/api/me'),
+  updateProfile: (body: {
+    display_name?: string;
+    gender_theme?: GenderTheme;
+    pool_role?: PoolRole;
+    monthly_contribution_target_cents?: number;
+    monthly_allowance_cents?: number;
+  }) =>
+    apiFetch<{ user: UserProfile }>('/api/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
   getCurrentSpace: () => cachedGet<SpaceBundle>('space:current', '/api/spaces/current'),
   createSpace: (body: {
     name: string;
