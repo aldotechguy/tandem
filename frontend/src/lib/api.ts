@@ -1,4 +1,11 @@
 import type { CurrencyCode } from './currency';
+import {
+  enqueueOutbox,
+  flushOutbox,
+  newIdempotencyKey,
+  readCache,
+  writeCache,
+} from './offline';
 
 export type PoolRole = 'contributor' | 'dependent';
 export type BucketType = 'needs' | 'wants' | 'future';
@@ -229,9 +236,58 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+async function cachedGet<T>(cacheKey: string, path: string): Promise<T> {
+  try {
+    const data = await apiFetch<T>(path);
+    writeCache(cacheKey, data);
+    return data;
+  } catch (err) {
+    const cached = readCache<T>(cacheKey);
+    if (cached !== null) return cached;
+    throw err;
+  }
+}
+
+async function queuedPost<T>(
+  path: string,
+  body: unknown,
+  label: string,
+): Promise<{ queued: boolean; data?: T }> {
+  const idempotencyKey = newIdempotencyKey();
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    enqueueOutbox({ idempotencyKey, path, method: 'POST', body, label });
+    return { queued: true };
+  }
+  try {
+    const data = await apiFetch<T>(path, {
+      method: 'POST',
+      headers: { 'X-Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(body),
+    });
+    return { queued: false, data };
+  } catch (err) {
+    // Only queue on network/offline errors, not 4xx validation errors
+    if (err instanceof TypeError) {
+      enqueueOutbox({ idempotencyKey, path, method: 'POST', body, label });
+      return { queued: true };
+    }
+    throw err;
+  }
+}
+
+export async function syncOfflineOutbox(): Promise<{ synced: number; remaining: number }> {
+  return flushOutbox(async (item) => {
+    await apiFetch(item.path, {
+      method: item.method,
+      headers: { 'X-Idempotency-Key': item.idempotencyKey },
+      body: JSON.stringify(item.body),
+    });
+  });
+}
+
 export const api = {
-  getMe: () => apiFetch<UserProfile>('/api/me'),
-  getCurrentSpace: () => apiFetch<SpaceBundle>('/api/spaces/current'),
+  getMe: () => cachedGet<UserProfile>('me', '/api/me'),
+  getCurrentSpace: () => cachedGet<SpaceBundle>('space:current', '/api/spaces/current'),
   createSpace: (body: {
     name: string;
     currency: CurrencyCode;
@@ -255,9 +311,9 @@ export const api = {
       body: JSON.stringify(body),
     }),
   getOverview: (month: string) =>
-    apiFetch<OverviewData>(`/api/overview?month=${encodeURIComponent(month)}`),
-  getAccounts: () => apiFetch<{ accounts: Account[] }>('/api/accounts'),
-  getBudgets: () => apiFetch<{ budgets: BudgetItem[] }>('/api/budgets'),
+    cachedGet<OverviewData>(`overview:${month}`, `/api/overview?month=${encodeURIComponent(month)}`),
+  getAccounts: () => cachedGet<{ accounts: Account[] }>('accounts', '/api/accounts'),
+  getBudgets: () => cachedGet<{ budgets: BudgetItem[] }>('budgets', '/api/budgets'),
   createBudget: (body: { name: string; bucket: BucketType; monthly_cap_cents: number }) =>
     apiFetch<{ budget: BudgetItem }>('/api/budgets', {
       method: 'POST',
@@ -267,7 +323,10 @@ export const api = {
     const params = new URLSearchParams({ month });
     if (type) params.set('type', type);
     if (q) params.set('q', q);
-    return apiFetch<{ transactions: TransactionItem[] }>(`/api/transactions?${params.toString()}`);
+    return cachedGet<{ transactions: TransactionItem[] }>(
+      `txs:${params.toString()}`,
+      `/api/transactions?${params.toString()}`,
+    );
   },
   createTransaction: (body: {
     type: TransactionType;
@@ -278,11 +337,7 @@ export const api = {
     account_id?: string | null;
     month_key: string;
     notes?: string;
-  }) =>
-    apiFetch<{ transaction: TransactionItem }>('/api/transactions', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+  }) => queuedPost<{ transaction: TransactionItem }>('/api/transactions', body, body.title),
   exportCsvUrl: (month: string) =>
     `/api/transactions/export.csv?month=${encodeURIComponent(month)}`,
 
@@ -351,9 +406,9 @@ export const api = {
     month_key: string;
   }) => apiFetch<{ challenge: ChallengeItem }>('/api/challenges', { method: 'POST', body: JSON.stringify(body) }),
 
-  getKudos: () => apiFetch<{ kudos: KudosItem[] }>('/api/kudos'),
+  getKudos: () => cachedGet<{ kudos: KudosItem[] }>('kudos', '/api/kudos'),
   sendKudos: (body: { message: string; context_label?: string }) =>
-    apiFetch<{ kudos: KudosItem }>('/api/kudos', { method: 'POST', body: JSON.stringify(body) }),
+    queuedPost<{ kudos: KudosItem }>('/api/kudos', body, 'Partner High-Five'),
 
   getCloseout: (month: string) =>
     apiFetch<{ closeout: CloseoutData }>(`/api/closeouts?month=${encodeURIComponent(month)}`),
