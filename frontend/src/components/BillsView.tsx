@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckCircle2, Clock } from 'lucide-react';
+import { CheckCircle2, Clock, Pencil, Trash2 } from 'lucide-react';
 import { api, type Account, type BillItem } from '../lib/api';
 import { formatCurrency, parseMajorToCents, type CurrencyCode } from '../lib/currency';
 
@@ -8,7 +8,7 @@ interface Props {
   monthKey: string;
   bills: BillItem[];
   accounts: Account[];
-  onRefresh: () => void;
+  onRefresh: (toast?: string) => void;
 }
 
 export function BillsView({ currency, monthKey, bills, accounts, onRefresh }: Props) {
@@ -18,6 +18,10 @@ export function BillsView({ currency, monthKey, bills, accounts, onRefresh }: Pr
   const [createAccountId, setCreateAccountId] = useState(accounts[0]?.id ?? '');
   const [payAccounts, setPayAccounts] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editAmount, setEditAmount] = useState('');
+  const [editDueDay, setEditDueDay] = useState('15');
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -106,7 +110,78 @@ export function BillsView({ currency, monthKey, bills, accounts, onRefresh }: Pr
                         {busyId === b.id ? 'Paying...' : 'Mark Paid'}
                       </button>
                     )}
+                    <button
+                      type="button"
+                      aria-label={`Edit ${b.title}`}
+                      onClick={() => {
+                        setEditingId(b.id);
+                        setEditTitle(b.title);
+                        setEditAmount(String(Math.round(b.amount_cents / 100)));
+                        setEditDueDay(String(b.due_day));
+                      }}
+                      className="p-1.5 text-[#A39B8F] hover:text-[#F4EFE6]"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete ${b.title}`}
+                      onClick={async () => {
+                        await api.deleteBill(b.id);
+                        onRefresh('Bill deleted & Safe-to-Spend updated!');
+                      }}
+                      className="p-1.5 text-[#A39B8F] hover:text-[#D97575]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
+                  {editingId === b.id && (
+                    <div className="w-full flex flex-wrap gap-2 pt-2">
+                      <input
+                        type="text"
+                        value={editTitle}
+                        onChange={(e) => setEditTitle(e.target.value)}
+                        className="flex-1 bg-[#141311] border border-[#2E2A24] rounded-lg px-2.5 py-1.5 text-xs"
+                      />
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={editAmount}
+                        onChange={(e) => setEditAmount(e.target.value)}
+                        className="w-28 bg-[#141311] border border-[#2E2A24] rounded-lg px-2.5 py-1.5 text-xs font-mono-num"
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        max={31}
+                        value={editDueDay}
+                        onChange={(e) => setEditDueDay(e.target.value)}
+                        className="w-16 bg-[#141311] border border-[#2E2A24] rounded-lg px-2 py-1.5 text-xs font-mono-num"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await api.updateBill(b.id, {
+                            title: editTitle.trim(),
+                            amount_cents: parseMajorToCents(editAmount),
+                            due_day: Math.min(31, Math.max(1, Number(editDueDay) || 1)),
+                          });
+                          setEditingId(null);
+                          onRefresh('Bill updated & Safe-to-Spend synced!');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#5E9E7A] text-[#141311] text-xs font-semibold"
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#24211D] text-xs text-[#A39B8F]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}

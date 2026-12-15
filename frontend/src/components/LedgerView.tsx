@@ -1,17 +1,29 @@
 import { useState } from 'react';
-import { Download, Search } from 'lucide-react';
-import { api, type TransactionItem } from '../lib/api';
+import { Download, Pencil, Search } from 'lucide-react';
+import { api, type Account, type BudgetItem, type TransactionItem } from '../lib/api';
 import { formatCurrency, type CurrencyCode } from '../lib/currency';
+import { EditEntryModal } from './EditEntryModal';
 
 interface Props {
   currency: CurrencyCode;
   monthKey: string;
   transactions: TransactionItem[];
+  accounts?: Account[];
+  budgets?: BudgetItem[];
+  onRefresh?: (toast?: string) => void;
 }
 
-export function LedgerView({ currency, monthKey, transactions }: Props) {
+export function LedgerView({
+  currency,
+  monthKey,
+  transactions,
+  accounts = [],
+  budgets = [],
+  onRefresh,
+}: Props) {
   const [query, setQuery] = useState('');
   const [filterType, setFilterType] = useState<'all' | 'expense' | 'pool_deposit'>('all');
+  const [editingTx, setEditingTx] = useState<TransactionItem | null>(null);
 
   const filtered = transactions.filter((tx) => {
     if (filterType !== 'all' && tx.type !== filterType) return false;
@@ -28,7 +40,7 @@ export function LedgerView({ currency, monthKey, transactions }: Props) {
           <Search className="h-4 w-4 text-[#A39B8F] absolute left-3 top-2.5" />
           <input
             type="text"
-            placeholder="Search ledger..."
+            placeholder="Search Campfire Log..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="w-full bg-[#141311] border border-[#2E2A24] rounded-xl pl-9 pr-3 py-2 text-xs focus:outline-none focus:border-[#5E9E7A]"
@@ -58,7 +70,7 @@ export function LedgerView({ currency, monthKey, transactions }: Props) {
 
       {filtered.length === 0 ? (
         <div className="py-12 text-center text-xs text-[#A39B8F]">
-          No ledger entries for {monthKey} yet. Use &ldquo;Add Entry&rdquo; to log a deposit or
+          No ledger entries for {monthKey} yet. Use &ldquo;Quick Log&rdquo; to log a deposit or
           expense.
         </div>
       ) : (
@@ -66,25 +78,46 @@ export function LedgerView({ currency, monthKey, transactions }: Props) {
           {filtered.map((tx) => {
             const isInflow = tx.type === 'pool_deposit' || tx.type === 'venture_return';
             return (
-              <div key={tx.id} className="py-3 flex items-center justify-between text-sm">
-                <div>
-                  <div className="font-medium">{tx.title}</div>
+              <div key={tx.id} className="py-3 flex items-center justify-between gap-3 text-sm">
+                <div className="min-w-0">
+                  <div className="font-medium truncate">{tx.title}</div>
                   <div className="text-xs text-[#A39B8F]">
                     {tx.type.replace('_', ' ')} · {tx.occurred_at.slice(0, 10)}
                   </div>
                 </div>
-                <div
-                  className={`font-mono-num font-semibold ${
-                    isInflow ? 'text-[#72B58F]' : 'text-[#F4EFE6]'
-                  }`}
-                >
-                  {isInflow ? '+' : '-'}
-                  {formatCurrency(tx.amount_cents, currency)}
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <div
+                    className={`font-mono-num font-semibold ${
+                      isInflow ? 'text-[#72B58F]' : 'text-[#F4EFE6]'
+                    }`}
+                  >
+                    {isInflow ? '+' : '-'}
+                    {formatCurrency(tx.amount_cents, currency)}
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Edit ${tx.title}`}
+                    onClick={() => setEditingTx(tx)}
+                    className="p-1.5 rounded-lg bg-[#24211D] border border-[#2E2A24] text-[#A39B8F] hover:text-[#F4EFE6]"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
                 </div>
               </div>
             );
           })}
         </div>
+      )}
+
+      {editingTx && (
+        <EditEntryModal
+          currency={currency}
+          tx={editingTx}
+          accounts={accounts}
+          budgets={budgets}
+          onClose={() => setEditingTx(null)}
+          onSaved={(msg) => onRefresh?.(msg)}
+        />
       )}
     </div>
   );
