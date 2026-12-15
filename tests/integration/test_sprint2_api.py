@@ -162,3 +162,36 @@ class TestSprint2CashflowAndLedger:
 
         ov2 = client.get("/api/overview?month=2026-12", headers=tunde).json()
         assert ov2["unallocated_cents"] == 4_000_000  # ₦40,000 remaining
+
+    def test_custom_pool_target_scales_seeded_packs_and_syncs_on_profile_update(
+        self, client, auth_headers
+    ):
+        tunde = auth_headers("tunde@example.com", "Tunde")
+        client.post(
+            "/api/spaces",
+            json={
+                "name": "Custom Pool",
+                "currency": "NGN",
+                "monthly_pool_target_cents": 20_000_000,  # ₦200,000
+                "pool_role": "contributor",
+                "monthly_contribution_target_cents": 20_000_000,
+            },
+            headers=tunde,
+        )
+        ov1 = client.get("/api/overview?month=2026-12", headers=tunde).json()
+        # Seeded packs scale proportionally (~85.3%), so Unassigned is positive
+        assert ov1["total_budget_cents"] < 20_000_000
+        assert ov1["unallocated_cents"] > 0
+
+        # Updating contributor target in Profile updates space pool target & Unassigned
+        client.patch(
+            "/api/profile",
+            json={
+                "pool_role": "contributor",
+                "monthly_contribution_target_cents": 30_000_000,  # ₦300,000
+            },
+            headers=tunde,
+        )
+        ov2 = client.get("/api/overview?month=2026-12", headers=tunde).json()
+        assert ov2["pool_target_cents"] == 30_000_000
+        assert ov2["unallocated_cents"] == ov1["unallocated_cents"] + 10_000_000
