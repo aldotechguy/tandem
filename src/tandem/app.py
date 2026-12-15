@@ -22,6 +22,12 @@ from tandem.domain.cashflow import (
 )
 from tandem.domain.currency import validate_currency
 from tandem.domain.debts import DebtInput, simulate_payoff
+from tandem.domain.gamification import (
+    compute_mastery_rank,
+    evaluate_challenge,
+    update_streak,
+    xp_for_action,
+)
 from tandem.domain.invites import (
     default_invite_expiry,
     generate_invite_code,
@@ -150,6 +156,28 @@ class VentureCashRequest(BaseModel):
 
 class VentureValuationRequest(BaseModel):
     current_valuation_cents: int = Field(ge=0, le=10_000_000_000_00)
+
+
+class CreateChallengeRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=300)
+    rule_type: str = Field(min_length=1, max_length=40)
+    target_value: float = Field(ge=0)
+    xp_reward: int = Field(default=50, ge=10, le=500)
+    month_key: str = Field(pattern=r"^\d{4}-\d{2}$")
+
+
+class CreateKudosRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=240)
+    context_label: str = Field(default="", max_length=80)
+    to_uid: str | None = None
+
+
+class SaveCloseoutRequest(BaseModel):
+    month_key: str = Field(pattern=r"^\d{4}-\d{2}$")
+    completed_steps: list[str]
+    surplus_cents: int = Field(default=0)
+    surplus_allocation_note: str = Field(default="", max_length=300)
 
 
 def _now_iso() -> str:
@@ -379,6 +407,32 @@ def create_app(
             raise HTTPException(status_code=403, detail="Not a member of this space")
         return space_id
 
+    async def _award_xp_and_streak(space_id: str, user_id: str, action_type: str) -> int:
+        xp = xp_for_action(action_type)
+        space = await db.fetch_one(
+            "SELECT xp_total, active_streak_days, last_activity_date FROM spaces WHERE id = ?",
+            (space_id,),
+        )
+        if space is None:
+            return 0
+        today = datetime.now(UTC).date()
+        new_streak, new_last_date = update_streak(
+            space.get("last_activity_date"),
+            space.get("active_streak_days", 0),
+            today,
+        )
+        await db.execute(
+            "UPDATE spaces SET xp_total = xp_total + ?, active_streak_days = ?, "
+            "last_activity_date = ?, updated_at = ? WHERE id = ?",
+            (xp, new_streak, new_last_date, _now_iso(), space_id),
+        )
+        await db.execute(
+            "UPDATE members SET xp_contributed = xp_contributed + ? "
+            "WHERE space_id = ? AND user_id = ?",
+            (xp, space_id, user_id),
+        )
+        return xp
+
     @app.get("/api/accounts")
     async def list_accounts(user: CurrentUser) -> dict:
         space_id = await _require_active_space_id(user)
@@ -518,6 +572,7 @@ def create_app(
                 (delta, now, payload.account_id, space_id),
             )
 
+        await _award_xp_and_streak(space_id, user["id"], payload.type)
         tx = await db.fetch_one("SELECT * FROM transactions WHERE id = ?", (tx_id,))
         return {"transaction": tx}
 
@@ -1143,5 +1198,205 @@ def create_app(
         updated = await db.fetch_one("SELECT * FROM ventures WHERE id = ?", (venture_id,))
         assert updated is not None
         return {"venture": _enrich_venture(updated)}
+
+    # --- Sprint 4: Co-Op Gamification, Kudos & Monthly Money Date ---
+    @app.get("/api/gamification")
+    async def get_gamification(
+        user: CurrentUser,
+        month: str = Query(default_factory=lambda: datetime.now(UTC).strftime("%Y-%m")),
+    ) -> dict:
+        space_id = await _require_active_space_id(user)
+        space = await db.fetch_one("SELECT * FROM spaces WHERE id = ?", (space_id,))
+        assert space is not None
+        rank_info = compute_mastery_rank(space["xp_total"])
+
+        txs = await db.fetch_all(
+            "SELECT type FROM transactions WHERE space_id = ? AND month_key = ?",
+            (space_id, month),
+        )
+        bills = await db.fetch_all(
+            "SELECT last_paid_month_key FROM bills WHERE space_id = ?",
+            (space_id,),
+        )
+        debts = await db.fetch_all(
+            "SELECT current_balance_cents FROM debts WHERE space_id = ?",
+            (space_id,),
+        )
+        stats = {
+            "tx_count": len(txs),
+            "bills_paid_count": sum(1 for b in bills if b.get("last_paid_month_key") == month),
+            "venture_payouts": sum(1 for t in txs if t["type"] == "venture_return"),
+            "debt_cleared": sum(1 for d in debts if d["current_balance_cents"] == 0),
+        }
+
+        challenges = await db.fetch_all(
+            "SELECT * FROM challenges WHERE space_id = ? AND month_key = ? "
+            "ORDER BY created_at DESC",
+            (space_id, month),
+        )
+        evaluated = [
+            {
+                **c,
+                "completed": evaluate_challenge(c["rule_type"], c["target_value"], stats),
+            }
+            for c in challenges
+        ]
+
+        return {
+            **rank_info,
+            "active_streak_days": space["active_streak_days"],
+            "challenges": evaluated,
+            "stats": stats,
+        }
+
+    @app.post("/api/challenges", status_code=status.HTTP_201_CREATED)
+    async def create_challenge(payload: CreateChallengeRequest, user: CurrentUser) -> dict:
+        space_id = await _require_active_space_id(user)
+        ch_id = str(uuid.uuid4())
+        now = _now_iso()
+        await db.execute(
+            """
+            INSERT INTO challenges (
+                id, space_id, title, description, rule_type, target_value,
+                xp_reward, month_key, status, created_by_uid, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
+            """,
+            (
+                ch_id,
+                space_id,
+                payload.title.strip(),
+                payload.description.strip(),
+                payload.rule_type,
+                payload.target_value,
+                payload.xp_reward,
+                payload.month_key,
+                user["id"],
+                now,
+            ),
+        )
+        ch = await db.fetch_one("SELECT * FROM challenges WHERE id = ?", (ch_id,))
+        return {"challenge": ch}
+
+    @app.get("/api/kudos")
+    async def list_kudos(user: CurrentUser) -> dict:
+        space_id = await _require_active_space_id(user)
+        rows = await db.fetch_all(
+            "SELECT * FROM kudos WHERE space_id = ? ORDER BY created_at DESC LIMIT 30",
+            (space_id,),
+        )
+        return {"kudos": rows}
+
+    @app.post("/api/kudos", status_code=status.HTTP_201_CREATED)
+    async def send_kudos(payload: CreateKudosRequest, user: CurrentUser) -> dict:
+        space_id = await _require_active_space_id(user)
+        to_uid = payload.to_uid
+        if not to_uid:
+            other = await db.fetch_one(
+                "SELECT user_id FROM members WHERE space_id = ? AND user_id != ?",
+                (space_id, user["id"]),
+            )
+            to_uid = other["user_id"] if other else user["id"]
+
+        k_id = str(uuid.uuid4())
+        now = _now_iso()
+        await db.execute(
+            """
+            INSERT INTO kudos (id, space_id, from_uid, to_uid, message, context_label, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                k_id,
+                space_id,
+                user["id"],
+                to_uid,
+                payload.message.strip(),
+                payload.context_label,
+                now,
+            ),
+        )
+        k = await db.fetch_one("SELECT * FROM kudos WHERE id = ?", (k_id,))
+        return {"kudos": k}
+
+    @app.get("/api/closeouts")
+    async def get_closeout(
+        user: CurrentUser,
+        month: str = Query(default_factory=lambda: datetime.now(UTC).strftime("%Y-%m")),
+    ) -> dict:
+        space_id = await _require_active_space_id(user)
+        row = await db.fetch_one(
+            "SELECT * FROM closeouts WHERE space_id = ? AND month_key = ?",
+            (space_id, month),
+        )
+        if row is None:
+            return {
+                "closeout": {
+                    "space_id": space_id,
+                    "month_key": month,
+                    "completed_steps": [],
+                    "surplus_cents": 0,
+                    "surplus_allocation_note": "",
+                }
+            }
+        return {
+            "closeout": {
+                **row,
+                "completed_steps": json.loads(row.get("completed_steps_json") or "[]"),
+            }
+        }
+
+    @app.post("/api/closeouts")
+    async def save_closeout(payload: SaveCloseoutRequest, user: CurrentUser) -> dict:
+        space_id = await _require_active_space_id(user)
+        existing = await db.fetch_one(
+            "SELECT * FROM closeouts WHERE space_id = ? AND month_key = ?",
+            (space_id, payload.month_key),
+        )
+        now = _now_iso()
+        steps_json = json.dumps(payload.completed_steps)
+        if existing is None:
+            await db.execute(
+                """
+                INSERT INTO closeouts (
+                    space_id, month_key, completed_steps_json, surplus_cents,
+                    surplus_allocation_note, closed_by_uid, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    space_id,
+                    payload.month_key,
+                    steps_json,
+                    payload.surplus_cents,
+                    payload.surplus_allocation_note,
+                    user["id"],
+                    now,
+                ),
+            )
+            await _award_xp_and_streak(space_id, user["id"], "money_date_closeout")
+        else:
+            await db.execute(
+                """
+                UPDATE closeouts SET completed_steps_json = ?, surplus_cents = ?,
+                surplus_allocation_note = ?, closed_by_uid = ?, updated_at = ?
+                WHERE space_id = ? AND month_key = ?
+                """,
+                (
+                    steps_json,
+                    payload.surplus_cents,
+                    payload.surplus_allocation_note,
+                    user["id"],
+                    now,
+                    space_id,
+                    payload.month_key,
+                ),
+            )
+        return {
+            "closeout": {
+                "space_id": space_id,
+                "month_key": payload.month_key,
+                "completed_steps": payload.completed_steps,
+                "surplus_cents": payload.surplus_cents,
+                "surplus_allocation_note": payload.surplus_allocation_note,
+            }
+        }
 
     return app
