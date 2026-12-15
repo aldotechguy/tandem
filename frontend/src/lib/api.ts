@@ -59,6 +59,7 @@ export interface Account {
   name: string;
   type: string;
   currency: CurrencyCode;
+  owner_uid?: string | null;
   is_shared: number;
   balance_cents: number;
 }
@@ -115,6 +116,7 @@ export interface OverviewData {
     contributed_cents: number;
     shortfall_cents: number;
     monthly_allowance_cents: number;
+    wallet_balance_cents?: number;
   }>;
 }
 
@@ -357,11 +359,15 @@ export const api = {
   getBills: () => apiFetch<{ bills: BillItem[] }>('/api/bills'),
   createBill: (body: { title: string; amount_cents: number; due_day: number; account_id?: string | null }) =>
     apiFetch<{ bill: BillItem }>('/api/bills', { method: 'POST', body: JSON.stringify(body) }),
-  payBill: (billId: string, month_key: string) =>
+  payBill: (billId: string, month_key: string, account_id?: string | null) =>
     apiFetch<{ bill: BillItem }>(`/api/bills/${billId}/pay`, {
       method: 'POST',
-      body: JSON.stringify({ month_key }),
+      body: JSON.stringify({ month_key, account_id }),
     }),
+  fundPartner: (
+    userId: string,
+    body: { amount_cents: number; source: 'pool' | 'external'; month_key: string; note?: string },
+  ) => queuedPost<{ wallet: Account }>(`/api/partners/${userId}/fund`, body, 'Wallet Fund'),
 
   getGoals: () => apiFetch<{ goals: GoalItem[] }>('/api/goals'),
   createGoal: (body: { title: string; target_cents: number; monthly_target_cents: number }) =>

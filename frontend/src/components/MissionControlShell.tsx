@@ -44,6 +44,7 @@ import { QuestsView } from './QuestsView';
 import { MoneyDateView } from './MoneyDateView';
 import { AddEntryModal } from './AddEntryModal';
 import { ProfileModal } from './ProfileModal';
+import { FundPartnerModal } from './FundPartnerModal';
 
 type TabId = 'overview' | 'ledger' | 'budgets' | 'bills' | 'goals' | 'ventures' | 'quests' | 'money-date';
 
@@ -85,6 +86,7 @@ export function MissionControlShell({
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [fundTarget, setFundTarget] = useState<{ userId: string; name: string } | null>(null);
   const [showMoreDrawer, setShowMoreDrawer] = useState(false);
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
@@ -288,6 +290,7 @@ export function MissionControlShell({
               currency={space.currency}
               overview={overview}
               gamification={gamification}
+              onFundPartner={(userId, name) => setFundTarget({ userId, name })}
             />
           ) : activeTab === 'ledger' ? (
             <LedgerView
@@ -479,6 +482,17 @@ export function MissionControlShell({
             onUserUpdated(updated);
             refreshData('Profile & Look updated!');
           }}
+        />
+      )}
+
+      {fundTarget && (
+        <FundPartnerModal
+          currency={space.currency}
+          monthKey={monthKey}
+          targetUserId={fundTarget.userId}
+          targetName={fundTarget.name}
+          onClose={() => setFundTarget(null)}
+          onSaved={(msg) => refreshData(msg)}
         />
       )}
     </div>
