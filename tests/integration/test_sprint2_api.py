@@ -116,3 +116,49 @@ class TestSprint2CashflowAndLedger:
         # Outsider has no active space -> 404/403
         assert client.get("/api/budgets", headers=outsider).status_code in (403, 404)
         assert client.get("/api/overview?month=2026-12", headers=outsider).status_code in (403, 404)
+
+    def test_unassigned_zero_based_balance_updates_with_packs_bills_and_debts(
+        self, client, auth_headers
+    ):
+        tunde = auth_headers("tunde@example.com", "Tunde")
+        client.post(
+            "/api/spaces",
+            json={
+                "name": "Zero-Based Test",
+                "currency": "NGN",
+                "monthly_pool_target_cents": 85_000_000,  # ₦850,000
+                "pool_role": "contributor",
+                "monthly_contribution_target_cents": 85_000_000,
+            },
+            headers=tunde,
+        )
+        # Default seeded Supply Packs = ₦725,000 -> Unassigned = ₦125,000
+        ov1 = client.get("/api/overview?month=2026-12", headers=tunde).json()
+        assert ov1["total_budget_cents"] == 72_500_000
+        assert ov1["unallocated_cents"] == 12_500_000
+
+        # Add Supply Pack (₦50,000), Unpaid Bill (₦25,000), Debt Minimum (₦10,000)
+        client.post(
+            "/api/budgets",
+            json={"name": "Medical", "bucket": "needs", "monthly_cap_cents": 5_000_000},
+            headers=tunde,
+        )
+        client.post(
+            "/api/bills",
+            json={"title": "Internet", "amount_cents": 2_500_000, "due_day": 15},
+            headers=tunde,
+        )
+        client.post(
+            "/api/debts",
+            json={
+                "name": "Phone Plan",
+                "starting_balance_cents": 10_000_000,
+                "current_balance_cents": 10_000_000,
+                "apr_percent": 0.0,
+                "minimum_payment_cents": 1_000_000,
+            },
+            headers=tunde,
+        )
+
+        ov2 = client.get("/api/overview?month=2026-12", headers=tunde).json()
+        assert ov2["unallocated_cents"] == 4_000_000  # ₦40,000 remaining
