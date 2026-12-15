@@ -334,6 +334,16 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  updateBudget: (
+    budgetId: string,
+    body: { name?: string; bucket?: BucketType; monthly_cap_cents?: number },
+  ) =>
+    apiFetch<{ budget: BudgetItem }>(`/api/budgets/${budgetId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  deleteBudget: (budgetId: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/budgets/${budgetId}`, { method: 'DELETE' }),
   getTransactions: (month: string, type?: string, q?: string) => {
     const params = new URLSearchParams({ month });
     if (type) params.set('type', type);
@@ -353,12 +363,38 @@ export const api = {
     month_key: string;
     notes?: string;
   }) => queuedPost<{ transaction: TransactionItem }>('/api/transactions', body, body.title),
+  updateTransaction: (
+    txId: string,
+    body: {
+      title?: string;
+      amount_cents?: number;
+      category_id?: string | null;
+      account_id?: string | null;
+      month_key?: string;
+    },
+  ) =>
+    apiFetch<{ transaction: TransactionItem }>(`/api/transactions/${txId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  deleteTransaction: (txId: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/transactions/${txId}`, { method: 'DELETE' }),
   exportCsvUrl: (month: string) =>
     `/api/transactions/export.csv?month=${encodeURIComponent(month)}`,
 
   getBills: () => apiFetch<{ bills: BillItem[] }>('/api/bills'),
   createBill: (body: { title: string; amount_cents: number; due_day: number; account_id?: string | null }) =>
     apiFetch<{ bill: BillItem }>('/api/bills', { method: 'POST', body: JSON.stringify(body) }),
+  updateBill: (
+    billId: string,
+    body: { title?: string; amount_cents?: number; due_day?: number; account_id?: string | null },
+  ) =>
+    apiFetch<{ bill: BillItem }>(`/api/bills/${billId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  deleteBill: (billId: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/bills/${billId}`, { method: 'DELETE' }),
   payBill: (billId: string, month_key: string, account_id?: string | null) =>
     apiFetch<{ bill: BillItem }>(`/api/bills/${billId}/pay`, {
       method: 'POST',
@@ -372,6 +408,16 @@ export const api = {
   getGoals: () => apiFetch<{ goals: GoalItem[] }>('/api/goals'),
   createGoal: (body: { title: string; target_cents: number; monthly_target_cents: number }) =>
     apiFetch<{ goal: GoalItem }>('/api/goals', { method: 'POST', body: JSON.stringify(body) }),
+  updateGoal: (
+    goalId: string,
+    body: { title?: string; target_cents?: number; monthly_target_cents?: number },
+  ) =>
+    apiFetch<{ goal: GoalItem }>(`/api/goals/${goalId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  deleteGoal: (goalId: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/goals/${goalId}`, { method: 'DELETE' }),
   contributeGoal: (goalId: string, body: { amount_cents: number; account_id?: string | null; month_key: string }) =>
     apiFetch<{ goal: GoalItem }>(`/api/goals/${goalId}/contribute`, {
       method: 'POST',
@@ -389,6 +435,21 @@ export const api = {
     due_day: number;
     owner_type: 'shared' | 'partner_a' | 'partner_b';
   }) => apiFetch<{ debt: DebtItem }>('/api/debts', { method: 'POST', body: JSON.stringify(body) }),
+  updateDebt: (
+    debtId: string,
+    body: {
+      name?: string;
+      current_balance_cents?: number;
+      apr_percent?: number;
+      minimum_payment_cents?: number;
+    },
+  ) =>
+    apiFetch<{ debt: DebtItem }>(`/api/debts/${debtId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  deleteDebt: (debtId: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/debts/${debtId}`, { method: 'DELETE' }),
   payDebt: (debtId: string, body: { amount_cents: number; account_id?: string | null; month_key: string }) =>
     apiFetch<{ debt: DebtItem }>(`/api/debts/${debtId}/pay`, {
       method: 'POST',
@@ -400,6 +461,16 @@ export const api = {
   getVentures: () => apiFetch<{ ventures: VentureItem[]; portfolio: PortfolioSummary }>('/api/ventures'),
   createVenture: (body: { name: string; venture_type: string; currency: CurrencyCode; start_date: string }) =>
     apiFetch<{ venture: VentureItem }>('/api/ventures', { method: 'POST', body: JSON.stringify(body) }),
+  updateVenture: (
+    ventureId: string,
+    body: { name?: string; status?: 'active' | 'exited' | 'paused'; current_valuation_cents?: number },
+  ) =>
+    apiFetch<{ venture: VentureItem }>(`/api/ventures/${ventureId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  deleteVenture: (ventureId: string) =>
+    apiFetch<{ deleted: boolean }>(`/api/ventures/${ventureId}`, { method: 'DELETE' }),
   deployCapital: (ventureId: string, body: { amount_cents: number; account_id?: string | null; month_key: string }) =>
     apiFetch<{ venture: VentureItem }>(`/api/ventures/${ventureId}/capital`, {
       method: 'POST',
