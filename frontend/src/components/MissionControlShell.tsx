@@ -13,13 +13,21 @@ import {
 import {
   api,
   type Account,
+  type BillItem,
+  type DebtItem,
+  type GoalItem,
   type OverviewData,
+  type PortfolioSummary,
   type SpaceBundle,
   type TransactionItem,
+  type VentureItem,
 } from '../lib/api';
 import { OverviewView } from './OverviewView';
 import { LedgerView } from './LedgerView';
 import { BudgetsView } from './BudgetsView';
+import { BillsView } from './BillsView';
+import { GoalsDebtsView } from './GoalsDebtsView';
+import { VenturesView } from './VenturesView';
 import { AddEntryModal } from './AddEntryModal';
 
 type TabId = 'overview' | 'ledger' | 'budgets' | 'bills' | 'goals' | 'ventures' | 'quests' | 'money-date';
@@ -28,9 +36,9 @@ const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof LayoutDashboard;
   { id: 'overview', label: 'Mission Control', icon: LayoutDashboard },
   { id: 'ledger', label: 'Ledger & CSV', icon: Receipt },
   { id: 'budgets', label: 'Budgets & Cash Flow', icon: PieChart },
-  { id: 'bills', label: 'Pool & Bills', icon: Wallet, sprint: 'S3' },
-  { id: 'goals', label: 'Goals & Debts', icon: Target, sprint: 'S3' },
-  { id: 'ventures', label: 'Ventures & ROI', icon: TrendingUp, sprint: 'S3' },
+  { id: 'bills', label: 'Pool & Bills', icon: Wallet },
+  { id: 'goals', label: 'Goals & Debts', icon: Target },
+  { id: 'ventures', label: 'Ventures & ROI', icon: TrendingUp },
   { id: 'quests', label: 'Quests & Mastery', icon: Trophy, sprint: 'S4' },
   { id: 'money-date', label: 'Money Date', icon: CalendarCheck, sprint: 'S4' },
 ];
@@ -42,17 +50,31 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
+  const [bills, setBills] = useState<BillItem[]>([]);
+  const [goals, setGoals] = useState<GoalItem[]>([]);
+  const [debts, setDebts] = useState<DebtItem[]>([]);
+  const [ventures, setVentures] = useState<VentureItem[]>([]);
+  const [portfolio, setPortfolio] = useState<PortfolioSummary | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
 
   const refreshData = useCallback(async () => {
-    const [ov, accts, txs] = await Promise.all([
+    const [ov, accts, txs, bRes, gRes, dRes, vRes] = await Promise.all([
       api.getOverview(monthKey),
       api.getAccounts(),
       api.getTransactions(monthKey),
+      api.getBills(),
+      api.getGoals(),
+      api.getDebts(),
+      api.getVentures(),
     ]);
     setOverview(ov);
     setAccounts(accts.accounts);
     setTransactions(txs.transactions);
+    setBills(bRes.bills);
+    setGoals(gRes.goals);
+    setDebts(dRes.debts);
+    setVentures(vRes.ventures);
+    setPortfolio(vRes.portfolio);
   }, [monthKey]);
 
   useEffect(() => {
@@ -144,13 +166,38 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
               monthKey={monthKey}
               transactions={transactions}
             />
-          ) : (
+          ) : activeTab === 'budgets' ? (
             <BudgetsView
               currency={space.currency}
               budgets={overview.budgets}
               onBudgetCreated={refreshData}
             />
-          )}
+          ) : activeTab === 'bills' ? (
+            <BillsView
+              currency={space.currency}
+              monthKey={monthKey}
+              bills={bills}
+              accounts={accounts}
+              onRefresh={refreshData}
+            />
+          ) : activeTab === 'goals' ? (
+            <GoalsDebtsView
+              currency={space.currency}
+              monthKey={monthKey}
+              goals={goals}
+              debts={debts}
+              accounts={accounts}
+              onRefresh={refreshData}
+            />
+          ) : activeTab === 'ventures' && portfolio ? (
+            <VenturesView
+              monthKey={monthKey}
+              ventures={ventures}
+              portfolio={portfolio}
+              accounts={accounts}
+              onRefresh={refreshData}
+            />
+          ) : null}
         </div>
       </main>
 

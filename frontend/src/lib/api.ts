@@ -109,6 +109,75 @@ export interface OverviewData {
   }>;
 }
 
+export interface BillItem {
+  id: string;
+  title: string;
+  amount_cents: number;
+  due_day: number;
+  autopay: number;
+  last_paid_month_key: string | null;
+  account_id: string | null;
+}
+
+export interface GoalItem {
+  id: string;
+  title: string;
+  target_cents: number;
+  current_cents: number;
+  monthly_target_cents: number;
+  status: string;
+}
+
+export interface DebtItem {
+  id: string;
+  name: string;
+  lender: string;
+  starting_balance_cents: number;
+  current_balance_cents: number;
+  apr_percent: number;
+  minimum_payment_cents: number;
+  due_day: number;
+  owner_type: 'shared' | 'partner_a' | 'partner_b';
+}
+
+export interface DebtSimulation {
+  strategy: 'avalanche' | 'snowball';
+  months_to_debt_free: number;
+  total_interest_cents: number;
+  payoff_order: string[];
+}
+
+export interface VentureMetrics {
+  payback_pct: number;
+  cash_yield_pct: number;
+  net_profit_cents: number;
+  total_roi_pct: number;
+}
+
+export interface VentureItem {
+  id: string;
+  name: string;
+  venture_type: string;
+  currency: CurrencyCode;
+  status: string;
+  invested_cents: number;
+  realized_return_cents: number;
+  current_valuation_cents: number;
+  start_date: string;
+  metrics: VentureMetrics;
+}
+
+export interface PortfolioSummary {
+  base_currency: CurrencyCode;
+  total_invested_cents: number;
+  total_realized_cents: number;
+  total_valuation_cents: number;
+  net_profit_cents: number;
+  payback_pct: number;
+  cash_yield_pct: number;
+  total_roi_pct: number;
+}
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -180,4 +249,58 @@ export const api = {
     }),
   exportCsvUrl: (month: string) =>
     `/api/transactions/export.csv?month=${encodeURIComponent(month)}`,
+
+  getBills: () => apiFetch<{ bills: BillItem[] }>('/api/bills'),
+  createBill: (body: { title: string; amount_cents: number; due_day: number; account_id?: string | null }) =>
+    apiFetch<{ bill: BillItem }>('/api/bills', { method: 'POST', body: JSON.stringify(body) }),
+  payBill: (billId: string, month_key: string) =>
+    apiFetch<{ bill: BillItem }>(`/api/bills/${billId}/pay`, {
+      method: 'POST',
+      body: JSON.stringify({ month_key }),
+    }),
+
+  getGoals: () => apiFetch<{ goals: GoalItem[] }>('/api/goals'),
+  createGoal: (body: { title: string; target_cents: number; monthly_target_cents: number }) =>
+    apiFetch<{ goal: GoalItem }>('/api/goals', { method: 'POST', body: JSON.stringify(body) }),
+  contributeGoal: (goalId: string, body: { amount_cents: number; account_id?: string | null; month_key: string }) =>
+    apiFetch<{ goal: GoalItem }>(`/api/goals/${goalId}/contribute`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  getDebts: () => apiFetch<{ debts: DebtItem[] }>('/api/debts'),
+  createDebt: (body: {
+    name: string;
+    lender: string;
+    starting_balance_cents: number;
+    current_balance_cents: number;
+    apr_percent: number;
+    minimum_payment_cents: number;
+    due_day: number;
+    owner_type: 'shared' | 'partner_a' | 'partner_b';
+  }) => apiFetch<{ debt: DebtItem }>('/api/debts', { method: 'POST', body: JSON.stringify(body) }),
+  payDebt: (debtId: string, body: { amount_cents: number; account_id?: string | null; month_key: string }) =>
+    apiFetch<{ debt: DebtItem }>(`/api/debts/${debtId}/pay`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  simulateDebts: (strategy: 'avalanche' | 'snowball', extraCents: number) =>
+    apiFetch<DebtSimulation>(`/api/debts/simulate?strategy=${strategy}&extra_cents=${extraCents}`),
+
+  getVentures: () => apiFetch<{ ventures: VentureItem[]; portfolio: PortfolioSummary }>('/api/ventures'),
+  createVenture: (body: { name: string; venture_type: string; currency: CurrencyCode; start_date: string }) =>
+    apiFetch<{ venture: VentureItem }>('/api/ventures', { method: 'POST', body: JSON.stringify(body) }),
+  deployCapital: (ventureId: string, body: { amount_cents: number; account_id?: string | null; month_key: string }) =>
+    apiFetch<{ venture: VentureItem }>(`/api/ventures/${ventureId}/capital`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  logVentureReturn: (
+    ventureId: string,
+    body: { amount_cents: number; account_id?: string | null; month_key: string; sweep_target: 'pool' | 'savings' | 'reinvest' },
+  ) =>
+    apiFetch<{ venture: VentureItem }>(`/api/ventures/${ventureId}/return`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 };
