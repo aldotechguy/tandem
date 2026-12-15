@@ -6,9 +6,10 @@ interface Props {
   currency: CurrencyCode;
   overview: OverviewData;
   gamification?: GamificationData | null;
+  onFundPartner?: (userId: string, displayName: string) => void;
 }
 
-export function OverviewView({ currency, overview, gamification }: Props) {
+export function OverviewView({ currency, overview, gamification, onFundPartner }: Props) {
   const { burn_rate, bucket_ratio, partner_funding } = overview;
   const paceLabel =
     burn_rate.pace_status === 'over_pace'
@@ -172,13 +173,28 @@ export function OverviewView({ currency, overview, gamification }: Props) {
                     <div className="text-[11px] text-[#A39B8F]">
                       {p.pool_role === 'dependent'
                         ? `Dependent · ${formatCurrency(0, currency)} target`
-                        : 'Contributor'}
+                        : 'Contributor'}{' '}
+                      · Wallet{' '}
+                      <span className="font-mono-num text-[#72B58F]">
+                        {formatCurrency(p.wallet_balance_cents ?? 0, currency)}
+                      </span>
                     </div>
                   </div>
                 </div>
-                <span className="font-mono-num font-semibold">
-                  {formatCurrency(p.contributed_cents, currency)}
-                </span>
+                <div className="flex items-center gap-2.5">
+                  <span className="font-mono-num font-semibold">
+                    {formatCurrency(p.contributed_cents, currency)}
+                  </span>
+                  {onFundPartner && (
+                    <button
+                      type="button"
+                      onClick={() => onFundPartner(p.user_id, p.display_name)}
+                      className="px-2.5 py-1 rounded-lg bg-[#24211D] border border-[#38332C] hover:border-[#5E9E7A] text-[11px] font-medium text-[#F4EFE6]"
+                    >
+                      Fund
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>
