@@ -44,27 +44,27 @@ export function BillsView({ currency, monthKey, bills, accounts, onRefresh }: Pr
 
   return (
     <div className="space-y-6">
-      <div className="bg-[#111722] border border-[#1F2A3A] rounded-2xl p-6 space-y-4">
+      <div className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-6 space-y-4">
         <h2 className="text-base font-semibold">Recurring Bills ({monthKey})</h2>
         {bills.length === 0 ? (
-          <div className="py-8 text-center text-xs text-[#94A3B8]">
+          <div className="py-8 text-center text-xs text-[#A39B8F]">
             No recurring bills yet. Add rent, power, internet, or subscriptions below.
           </div>
         ) : (
-          <div className="divide-y divide-[#1F2A3A]">
+          <div className="divide-y divide-[#2E2A24]">
             {bills.map((b) => {
               const paid = b.last_paid_month_key === monthKey;
               return (
                 <div key={b.id} className="py-3 flex items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
                     {paid ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+                      <CheckCircle2 className="h-4 w-4 text-[#72B58F] shrink-0" />
                     ) : (
-                      <Clock className="h-4 w-4 text-amber-400 shrink-0" />
+                      <Clock className="h-4 w-4 text-[#D49A56] shrink-0" />
                     )}
                     <div>
                       <div className="text-sm font-medium">{b.title}</div>
-                      <div className="text-xs text-[#94A3B8]">
+                      <div className="text-xs text-[#A39B8F]">
                         Due Day {b.due_day} · {paid ? 'Paid' : 'Due Soon'}
                       </div>
                     </div>
@@ -78,7 +78,7 @@ export function BillsView({ currency, monthKey, bills, accounts, onRefresh }: Pr
                         type="button"
                         disabled={busyId === b.id}
                         onClick={() => handlePay(b.id)}
-                        className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#090D12] text-xs font-semibold"
+                        className="px-3 py-1.5 rounded-xl bg-[#5E9E7A] hover:bg-[#6FB08B] text-[#141311] text-xs font-semibold"
                       >
                         {busyId === b.id ? 'Paying...' : 'Mark Paid'}
                       </button>
@@ -93,44 +93,44 @@ export function BillsView({ currency, monthKey, bills, accounts, onRefresh }: Pr
 
       <form
         onSubmit={handleCreate}
-        className="bg-[#111722] border border-[#1F2A3A] rounded-2xl p-5 flex flex-col sm:flex-row gap-3 items-end"
+        className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-5 flex flex-col sm:flex-row gap-3 items-end"
       >
         <div className="flex-1 w-full">
-          <label className="block text-xs text-[#94A3B8] mb-1">Bill Title</label>
+          <label className="block text-xs text-[#A39B8F] mb-1">Bill Title</label>
           <input
             type="text"
             required
             placeholder="e.g. Starlink Internet"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            className="w-full bg-[#090D12] border border-[#1F2A3A] rounded-xl px-3 py-2 text-xs"
+            className="w-full bg-[#141311] border border-[#2E2A24] rounded-xl px-3 py-2 text-xs"
           />
         </div>
         <div>
-          <label className="block text-xs text-[#94A3B8] mb-1">Amount</label>
+          <label className="block text-xs text-[#A39B8F] mb-1">Amount</label>
           <input
             type="text"
             required
             placeholder="45,000"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            className="w-32 bg-[#090D12] border border-[#1F2A3A] rounded-xl px-3 py-2 text-xs font-mono-num"
+            className="w-32 bg-[#141311] border border-[#2E2A24] rounded-xl px-3 py-2 text-xs font-mono-num"
           />
         </div>
         <div>
-          <label className="block text-xs text-[#94A3B8] mb-1">Due Day</label>
+          <label className="block text-xs text-[#A39B8F] mb-1">Due Day</label>
           <input
             type="number"
             min={1}
             max={31}
             value={dueDay}
             onChange={(e) => setDueDay(e.target.value)}
-            className="w-20 bg-[#090D12] border border-[#1F2A3A] rounded-xl px-3 py-2 text-xs font-mono-num"
+            className="w-20 bg-[#141311] border border-[#2E2A24] rounded-xl px-3 py-2 text-xs font-mono-num"
           />
         </div>
         <button
           type="submit"
-          className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#090D12] font-semibold text-xs"
+          className="px-4 py-2 rounded-xl bg-[#5E9E7A] hover:bg-[#6FB08B] text-[#141311] font-semibold text-xs"
         >
           Add Bill
         </button>

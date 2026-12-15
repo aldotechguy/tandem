@@ -34,7 +34,7 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#090D12] text-[#94A3B8] flex items-center justify-center text-sm">
+      <div className="min-h-screen bg-[#141311] text-[#A39B8F] flex items-center justify-center text-sm">
         Connecting to TanDem Mission Control...
       </div>
     );
@@ -42,10 +42,10 @@ export default function App() {
 
   if (error || !user) {
     return (
-      <div className="min-h-screen bg-[#090D12] text-[#F1F5F9] flex items-center justify-center p-6">
-        <div className="max-w-md bg-[#111722] border border-red-500/30 rounded-2xl p-6 text-sm">
-          <div className="font-semibold text-red-400 mb-1">Authentication Required</div>
-          <p className="text-[#94A3B8]">{error || 'Please sign in via Cloudflare Access.'}</p>
+      <div className="min-h-screen bg-[#141311] text-[#F4EFE6] flex items-center justify-center p-6">
+        <div className="max-w-md bg-[#1C1A17] border border-[#C95D5D]/30 rounded-2xl p-6 text-sm">
+          <div className="font-semibold text-[#D97575] mb-1">Authentication Required</div>
+          <p className="text-[#A39B8F]">{error || 'Please sign in via Cloudflare Access.'}</p>
         </div>
       </div>
     );

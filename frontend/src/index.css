@@ -2,17 +2,18 @@
 
 @layer base {
   body {
-    font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
-    background-color: #090D12;
-    color: #F1F5F9;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    background-color: #141311;
+    color: #F4EFE6;
   }
 
-  h1, h2, h3, h4 {
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  h1, h2, h3, .font-display {
+    font-family: 'Fraunces', Georgia, serif;
+    letter-spacing: -0.015em;
   }
 }
 
 .font-mono-num {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
 }

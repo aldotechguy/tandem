@@ -151,10 +151,10 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
   }, [handleSyncNow]);
 
   return (
-    <div className="min-h-screen bg-[#0B1017] text-[#F1F5F9] flex pb-20 md:pb-0">
-      <aside className="hidden md:flex w-64 shrink-0 flex-col border-r border-[#1F2A3A] bg-[#121A26] p-5">
+    <div className="min-h-screen bg-[#141311] text-[#F4EFE6] flex pb-20 md:pb-0">
+      <aside className="hidden md:flex w-64 shrink-0 flex-col border-r border-[#2E2A24] bg-[#1C1A17] p-5">
         <div className="mb-6">
-          <div className="text-xs uppercase tracking-widest text-amber-400 font-semibold">
+          <div className="text-xs uppercase tracking-widest text-[#D49A56] font-semibold">
             TanDem · Adventure
           </div>
           <div className="text-lg font-bold tracking-tight mt-0.5">{space.name}</div>
@@ -163,12 +163,12 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
               <span
                 key={m.user_id}
                 title={m.display_name}
-                className="h-7 w-7 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-bold flex items-center justify-center"
+                className="h-7 w-7 rounded-full bg-[#5E9E7A]/15 border border-[#5E9E7A]/30 text-[#72B58F] text-xs font-bold flex items-center justify-center"
               >
                 {m.display_name.slice(0, 1).toUpperCase()}
               </span>
             ))}
-            <span className="text-[11px] text-[#94A3B8] ml-1 font-mono-num">
+            <span className="text-[11px] text-[#A39B8F] ml-1 font-mono-num">
               Code {space.invite_code}
             </span>
           </div>
@@ -185,8 +185,8 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
                 onClick={() => setActiveTab(item.id)}
                 className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm transition ${
                   active
-                    ? 'bg-emerald-500/12 text-emerald-400 border border-emerald-500/25 font-medium'
-                    : 'text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#192334]'
+                    ? 'bg-[#5E9E7A]/12 text-[#72B58F] border border-[#5E9E7A]/25 font-medium'
+                    : 'text-[#A39B8F] hover:text-[#F4EFE6] hover:bg-[#24211D]'
                 }`}
               >
                 <Icon className="h-4 w-4" />
@@ -196,23 +196,23 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
           })}
         </nav>
 
-        <div className="pt-4 border-t border-[#1F2A3A] text-xs text-[#94A3B8]">
+        <div className="pt-4 border-t border-[#2E2A24] text-xs text-[#A39B8F]">
           Rank {gamification?.rank ?? 1} · {gamification?.title ?? 'First Alignment'} ·{' '}
-          <span className="font-mono-num text-amber-400">
+          <span className="font-mono-num text-[#D49A56]">
             {gamification?.xp_total ?? space.xp_total} XP
           </span>
         </div>
       </aside>
 
       <main className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 border-b border-[#1F2A3A] bg-[#121A26]/80 backdrop-blur-sm px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30">
+        <header className="h-16 border-b border-[#2E2A24] bg-[#1C1A17]/80 backdrop-blur-sm px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30">
           <div className="flex items-center gap-2.5">
-            <span className="md:hidden text-sm font-bold text-emerald-400">TanDem</span>
+            <span className="md:hidden text-sm font-bold text-[#72B58F]">TanDem</span>
             <input
               type="month"
               value={monthKey}
               onChange={(e) => setMonthKey(e.target.value)}
-              className="bg-[#0B1017] border border-[#1F2A3A] rounded-xl px-2.5 py-1.5 text-xs font-mono-num"
+              className="bg-[#141311] border border-[#2E2A24] rounded-xl px-2.5 py-1.5 text-xs font-mono-num"
             />
           </div>
 
@@ -222,18 +222,18 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
               onClick={() => handleSyncNow()}
               className={`px-2.5 py-1.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 border ${
                 !isOnline
-                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                  ? 'bg-[#D49A56]/10 border-[#D49A56]/30 text-[#E0AD6E]'
                   : queuedCount > 0
                     ? 'bg-sky-500/10 border-sky-500/30 text-sky-300'
-                    : 'bg-[#0B1017] border-[#1F2A3A] text-[#94A3B8]'
+                    : 'bg-[#141311] border-[#2E2A24] text-[#A39B8F]'
               }`}
             >
               {syncing ? (
                 <RefreshCw className="h-3 w-3 animate-spin" />
               ) : isOnline ? (
-                <Wifi className="h-3 w-3 text-emerald-400" />
+                <Wifi className="h-3 w-3 text-[#72B58F]" />
               ) : (
-                <WifiOff className="h-3 w-3 text-amber-400" />
+                <WifiOff className="h-3 w-3 text-[#D49A56]" />
               )}
               <span>
                 {!isOnline
@@ -247,7 +247,7 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
             <button
               type="button"
               onClick={() => setShowAddModal(true)}
-              className="hidden md:flex px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#0B1017] text-xs font-semibold items-center gap-1.5 transition"
+              className="hidden md:flex px-4 py-2 rounded-xl bg-[#5E9E7A] hover:bg-[#6FB08B] text-[#141311] text-xs font-semibold items-center gap-1.5 transition"
             >
               <Plus className="h-3.5 w-3.5" />
               Quick Log
@@ -257,7 +257,7 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
 
         <div className="p-4 sm:p-6 max-w-6xl w-full mx-auto">
           {!overview ? (
-            <div className="py-16 text-center text-xs text-[#94A3B8]">
+            <div className="py-16 text-center text-xs text-[#A39B8F]">
               Lighting the campfire...
             </div>
           ) : activeTab === 'overview' ? (
@@ -323,13 +323,13 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
       {/* Mobile Sticky Bottom Tab Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#121A26]/95 backdrop-blur-md border-t border-[#1F2A3A] px-2 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom))] grid grid-cols-5 items-center"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#1C1A17]/95 backdrop-blur-md border-t border-[#2E2A24] px-2 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom))] grid grid-cols-5 items-center"
       >
         <button
           type="button"
           onClick={() => setActiveTab('overview')}
           className={`flex flex-col items-center py-1 text-[10px] ${
-            activeTab === 'overview' ? 'text-emerald-400 font-semibold' : 'text-[#94A3B8]'
+            activeTab === 'overview' ? 'text-[#72B58F] font-semibold' : 'text-[#A39B8F]'
           }`}
         >
           <Tent className="h-5 w-5 mb-0.5" />
@@ -339,7 +339,7 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
           type="button"
           onClick={() => setActiveTab('ledger')}
           className={`flex flex-col items-center py-1 text-[10px] ${
-            activeTab === 'ledger' ? 'text-emerald-400 font-semibold' : 'text-[#94A3B8]'
+            activeTab === 'ledger' ? 'text-[#72B58F] font-semibold' : 'text-[#A39B8F]'
           }`}
         >
           <ScrollText className="h-5 w-5 mb-0.5" />
@@ -351,7 +351,7 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
             type="button"
             aria-label="Quick Log"
             onClick={() => setShowAddModal(true)}
-            className="-mt-5 h-12 w-12 rounded-full bg-emerald-500 text-[#0B1017] shadow-lg shadow-emerald-500/25 flex items-center justify-center"
+            className="-mt-5 h-12 w-12 rounded-full bg-[#5E9E7A] text-[#141311] shadow-md flex items-center justify-center"
           >
             <Plus className="h-6 w-6" />
           </button>
@@ -361,7 +361,7 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
           type="button"
           onClick={() => setActiveTab('budgets')}
           className={`flex flex-col items-center py-1 text-[10px] ${
-            activeTab === 'budgets' ? 'text-emerald-400 font-semibold' : 'text-[#94A3B8]'
+            activeTab === 'budgets' ? 'text-[#72B58F] font-semibold' : 'text-[#A39B8F]'
           }`}
         >
           <Backpack className="h-5 w-5 mb-0.5" />
@@ -370,7 +370,7 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
         <button
           type="button"
           onClick={() => setShowMoreDrawer(true)}
-          className="flex flex-col items-center py-1 text-[10px] text-[#94A3B8]"
+          className="flex flex-col items-center py-1 text-[10px] text-[#A39B8F]"
         >
           <MoreHorizontal className="h-5 w-5 mb-0.5" />
           More
@@ -380,13 +380,13 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
       {/* Mobile "More" Sheet */}
       {showMoreDrawer && (
         <div className="md:hidden fixed inset-0 z-50 bg-black/70 flex items-end">
-          <div className="w-full bg-[#121A26] border-t border-[#1F2A3A] rounded-t-3xl p-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-3">
+          <div className="w-full bg-[#1C1A17] border-t border-[#2E2A24] rounded-t-3xl p-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-3">
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm font-bold">More Campgrounds</span>
               <button
                 type="button"
                 onClick={() => setShowMoreDrawer(false)}
-                className="p-1.5 text-[#94A3B8]"
+                className="p-1.5 text-[#A39B8F]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -402,9 +402,9 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
                       setActiveTab(item.id);
                       setShowMoreDrawer(false);
                     }}
-                    className="p-3.5 rounded-xl bg-[#192334] border border-[#243247] flex items-center gap-2.5 text-xs font-medium text-left"
+                    className="p-3.5 rounded-xl bg-[#24211D] border border-[#38332C] flex items-center gap-2.5 text-xs font-medium text-left"
                   >
-                    <Icon className="h-4 w-4 text-emerald-400 shrink-0" />
+                    <Icon className="h-4 w-4 text-[#72B58F] shrink-0" />
                     {item.label}
                   </button>
                 );
@@ -418,7 +418,7 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
       {toast && (
         <div
           role="status"
-          className="fixed top-20 right-4 z-50 px-4 py-2.5 rounded-xl bg-[#192334] border border-amber-400/40 text-amber-300 text-xs font-semibold shadow-xl"
+          className="fixed top-20 right-4 z-50 px-4 py-2.5 rounded-xl bg-[#24211D] border border-[#D49A56]/40 text-[#E0AD6E] text-xs font-semibold shadow-xl"
         >
           {toast}
         </div>

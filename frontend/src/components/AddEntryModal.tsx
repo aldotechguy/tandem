@@ -14,15 +14,14 @@ interface Props {
 
 const QUICK_CHIPS: Array<{
   label: string;
-  emoji: string;
   type: TransactionType;
   categoryHint?: string;
 }> = [
-  { label: 'Groceries', emoji: '🛒', type: 'expense', categoryHint: 'grocer' },
-  { label: 'Power & Fuel', emoji: '⚡', type: 'expense', categoryHint: 'power' },
-  { label: 'Date Night', emoji: '🌙', type: 'expense', categoryHint: 'dining' },
-  { label: 'Data & Airtime', emoji: '📶', type: 'expense', categoryHint: 'data' },
-  { label: 'Pool Fuel-Up', emoji: '🏕️', type: 'pool_deposit' },
+  { label: 'Groceries', type: 'expense', categoryHint: 'grocer' },
+  { label: 'Power & Fuel', type: 'expense', categoryHint: 'power' },
+  { label: 'Date Night', type: 'expense', categoryHint: 'dining' },
+  { label: 'Data & Airtime', type: 'expense', categoryHint: 'data' },
+  { label: 'Pool Fuel-Up', type: 'pool_deposit' },
 ];
 
 export function AddEntryModal({
@@ -82,17 +81,17 @@ export function AddEntryModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4">
-      <div className="w-full sm:max-w-md bg-[#121A26] border-t sm:border border-[#1F2A3A] rounded-t-3xl sm:rounded-2xl p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+      <div className="w-full sm:max-w-md bg-[#1C1A17] border-t sm:border border-[#2E2A24] rounded-t-3xl sm:rounded-2xl p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
-            <Sparkles className="h-4 w-4 text-amber-400" />
+            <Sparkles className="h-4 w-4 text-[#D49A56]" />
             <h2 className="text-lg font-bold">Quick Trail Log</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="p-2 text-[#94A3B8] hover:text-[#F1F5F9]"
+            className="p-2 text-[#A39B8F] hover:text-[#F4EFE6]"
           >
             <X className="h-5 w-5" />
           </button>
@@ -104,22 +103,22 @@ export function AddEntryModal({
               key={chip.label}
               type="button"
               onClick={() => applyChip(chip)}
-              className="px-3 py-1.5 rounded-full bg-[#192334] hover:bg-emerald-500/15 border border-[#243247] hover:border-emerald-500/40 text-xs font-medium transition"
+              className="px-3 py-1.5 rounded-full bg-[#24211D] hover:bg-[#5E9E7A]/15 border border-[#38332C] hover:border-[#5E9E7A]/40 text-xs font-medium transition"
             >
-              {chip.emoji} {chip.label}
+              {chip.label}
             </button>
           ))}
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-2 p-1 bg-[#0B1017] border border-[#1F2A3A] rounded-xl">
+          <div className="grid grid-cols-2 gap-2 p-1 bg-[#141311] border border-[#2E2A24] rounded-xl">
             <button
               type="button"
               onClick={() => setType('expense')}
               className={`py-2.5 text-xs font-semibold rounded-lg ${
                 type === 'expense'
-                  ? 'bg-[#192334] text-emerald-400 border border-[#243247]'
-                  : 'text-[#94A3B8]'
+                  ? 'bg-[#24211D] text-[#72B58F] border border-[#38332C]'
+                  : 'text-[#A39B8F]'
               }`}
             >
               Shared Spend
@@ -129,8 +128,8 @@ export function AddEntryModal({
               onClick={() => setType('pool_deposit')}
               className={`py-2.5 text-xs font-semibold rounded-lg ${
                 type === 'pool_deposit'
-                  ? 'bg-[#192334] text-amber-400 border border-[#243247]'
-                  : 'text-[#94A3B8]'
+                  ? 'bg-[#24211D] text-[#D49A56] border border-[#38332C]'
+                  : 'text-[#A39B8F]'
               }`}
             >
               Fuel Camp Pool
@@ -138,19 +137,19 @@ export function AddEntryModal({
           </div>
 
           <div>
-            <label className="block text-xs text-[#94A3B8] mb-1">What happened?</label>
+            <label className="block text-xs text-[#A39B8F] mb-1">What happened?</label>
             <input
               type="text"
               required
               placeholder={type === 'expense' ? 'e.g. Shoprite Groceries' : 'e.g. Monthly Pool Fuel'}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full bg-[#0B1017] border border-[#1F2A3A] rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:border-emerald-500"
+              className="w-full bg-[#141311] border border-[#2E2A24] rounded-xl px-3.5 py-3 text-sm focus:outline-none focus:border-[#5E9E7A]"
             />
           </div>
 
           <div>
-            <label className="block text-xs text-[#94A3B8] mb-1">Amount ({currency})</label>
+            <label className="block text-xs text-[#A39B8F] mb-1">Amount ({currency})</label>
             <input
               type="text"
               inputMode="decimal"
@@ -158,17 +157,17 @@ export function AddEntryModal({
               placeholder="45,000"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              className="w-full bg-[#0B1017] border border-[#1F2A3A] rounded-xl px-3.5 py-3 text-base font-mono-num focus:outline-none focus:border-emerald-500"
+              className="w-full bg-[#141311] border border-[#2E2A24] rounded-xl px-3.5 py-3 text-base font-mono-num focus:outline-none focus:border-[#5E9E7A]"
             />
           </div>
 
           {type === 'expense' && budgets.length > 0 && (
             <div>
-              <label className="block text-xs text-[#94A3B8] mb-1">Supply Pack</label>
+              <label className="block text-xs text-[#A39B8F] mb-1">Supply Pack</label>
               <select
                 value={categoryId}
                 onChange={(e) => setCategoryId(e.target.value)}
-                className="w-full bg-[#0B1017] border border-[#1F2A3A] rounded-xl px-3 py-3 text-sm focus:outline-none focus:border-emerald-500"
+                className="w-full bg-[#141311] border border-[#2E2A24] rounded-xl px-3 py-3 text-sm focus:outline-none focus:border-[#5E9E7A]"
               >
                 {budgets.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -181,11 +180,11 @@ export function AddEntryModal({
 
           {accounts.length > 0 && (
             <div>
-              <label className="block text-xs text-[#94A3B8] mb-1">Account</label>
+              <label className="block text-xs text-[#A39B8F] mb-1">Account</label>
               <select
                 value={accountId}
                 onChange={(e) => setAccountId(e.target.value)}
-                className="w-full bg-[#0B1017] border border-[#1F2A3A] rounded-xl px-3 py-3 text-sm focus:outline-none focus:border-emerald-500"
+                className="w-full bg-[#141311] border border-[#2E2A24] rounded-xl px-3 py-3 text-sm focus:outline-none focus:border-[#5E9E7A]"
               >
                 {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
@@ -197,7 +196,7 @@ export function AddEntryModal({
           )}
 
           {error && (
-            <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-400">
+            <div className="p-3 rounded-xl bg-[#C95D5D]/10 border border-[#C95D5D]/30 text-xs text-[#D97575]">
               {error}
             </div>
           )}
@@ -205,7 +204,7 @@ export function AddEntryModal({
           <button
             type="submit"
             disabled={submitting}
-            className="w-full py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#0B1017] font-bold text-sm transition"
+            className="w-full py-3.5 rounded-xl bg-[#5E9E7A] hover:bg-[#6FB08B] text-[#141311] font-bold text-sm transition"
           >
             {submitting ? 'Saving...' : 'Save to Campfire Log'}
           </button>
