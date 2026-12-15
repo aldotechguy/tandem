@@ -373,9 +373,17 @@ def create_app(
                 now,
             ),
         )
+        row = await db.fetch_one(
+            "SELECT COALESCE(SUM(monthly_contribution_target_cents), 0) AS total "
+            "FROM members WHERE space_id = ? AND pool_role = 'contributor'",
+            (space_id,),
+        )
+        total_contrib = row["total"] if row else 0
+        new_pool_target = max(space["monthly_pool_target_cents"], total_contrib)
         await db.execute(
-            "UPDATE spaces SET member_count = member_count + 1, updated_at = ? WHERE id = ?",
-            (now, space_id),
+            "UPDATE spaces SET member_count = member_count + 1, "
+            "monthly_pool_target_cents = ?, updated_at = ? WHERE id = ?",
+            (new_pool_target, now, space_id),
         )
         await db.execute(
             "UPDATE users SET active_space_id = ? WHERE id = ?",
@@ -599,6 +607,7 @@ def create_app(
         )
         bills = await db.fetch_all("SELECT * FROM bills WHERE space_id = ?", (space_id,))
         debts = await db.fetch_all("SELECT * FROM debts WHERE space_id = ?", (space_id,))
+        goals = await db.fetch_all("SELECT * FROM goals WHERE space_id = ?", (space_id,))
 
         pool_cash_cents = sum(a["balance_cents"] for a in accounts if a["is_shared"])
         unpaid_bills_cents = sum(
@@ -606,6 +615,9 @@ def create_app(
         )
         debt_minimums_cents = sum(
             d["minimum_payment_cents"] for d in debts if d["current_balance_cents"] > 0
+        )
+        sinking_funds_cents = sum(
+            g["monthly_target_cents"] for g in goals if g.get("status") == "active"
         )
 
         spent_by_cat: dict[str, int] = {}
@@ -645,7 +657,7 @@ def create_app(
             pool_cash_cents=pool_cash_cents,
             unpaid_bills_cents=unpaid_bills_cents,
             debt_minimums_cents=debt_minimums_cents,
-            reserved_sinking_cents=0,
+            reserved_sinking_cents=sinking_funds_cents,
         )
         effective_pool_target = space["monthly_pool_target_cents"] or pool_funded_cents
         burn_rate = compute_burn_rate(
@@ -664,7 +676,7 @@ def create_app(
             planned_pool_cents=effective_pool_target,
             allocated_caps_cents=total_budget_cents,
             bills_cents=unpaid_bills_cents,
-            sinking_funds_cents=0,
+            sinking_funds_cents=sinking_funds_cents,
             debt_minimums_cents=debt_minimums_cents,
             venture_allocations_cents=0,
         )

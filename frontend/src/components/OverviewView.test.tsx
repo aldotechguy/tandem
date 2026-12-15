@@ -52,6 +52,6 @@ describe('OverviewView', () => {
     render(<OverviewView currency="NGN" overview={mockOverview} />);
     expect(screen.getByText('₦655,000.00')).toBeInTheDocument();
     expect(screen.getByText(/Steady Camp Pace/i)).toBeInTheDocument();
-    expect(screen.getByText(/Dependent · ₦0 target/i)).toBeInTheDocument();
+    expect(screen.getByText(/Dependent · ₦0\.00 target/i)).toBeInTheDocument();
   });
 });
