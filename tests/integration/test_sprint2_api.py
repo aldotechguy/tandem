@@ -1,0 +1,118 @@
+import pytest
+
+
+@pytest.mark.integration
+@pytest.mark.regression
+class TestSprint2CashflowAndLedger:
+    def test_budgets_transactions_overview_and_csv_export(self, client, auth_headers):
+        tunde = auth_headers("tunde@example.com", "Tunde")
+        amaka = auth_headers("amaka@example.com", "Amaka")
+
+        # Create space + pair dependent partner
+        space_res = client.post(
+            "/api/spaces",
+            json={
+                "name": "Tunde & Amaka",
+                "currency": "NGN",
+                "monthly_pool_target_cents": 85_000_000,
+                "pool_role": "contributor",
+                "monthly_contribution_target_cents": 85_000_000,
+            },
+            headers=tunde,
+        )
+        assert space_res.status_code == 201
+        code = space_res.json()["space"]["invite_code"]
+
+        client.post(
+            "/api/spaces/join",
+            json={
+                "invite_code": code,
+                "pool_role": "dependent",
+                "monthly_contribution_target_cents": 0,
+                "monthly_allowance_cents": 10_000_000,
+            },
+            headers=amaka,
+        )
+
+        # Default Nigerian categories & Shared Pool account should be seeded
+        budgets_res = client.get("/api/budgets", headers=tunde)
+        assert budgets_res.status_code == 200
+        budgets = budgets_res.json()["budgets"]
+        assert len(budgets) >= 4
+        food_cat = next(b for b in budgets if b["bucket"] == "needs")
+
+        accounts_res = client.get("/api/accounts", headers=tunde)
+        assert accounts_res.status_code == 200
+        pool_acct = accounts_res.json()["accounts"][0]
+
+        # Deposit ₦850,000 into Shared Pool
+        dep_res = client.post(
+            "/api/transactions",
+            json={
+                "type": "pool_deposit",
+                "amount_cents": 85_000_000,
+                "currency": "NGN",
+                "title": "December Pool Funding",
+                "account_id": pool_acct["id"],
+                "month_key": "2026-12",
+            },
+            headers=tunde,
+        )
+        assert dep_res.status_code == 201
+
+        # Dependent partner logs an expense (₦45,000 groceries)
+        exp_res = client.post(
+            "/api/transactions",
+            json={
+                "type": "expense",
+                "amount_cents": 4_500_000,
+                "currency": "NGN",
+                "title": "Shoprite Groceries",
+                "category_id": food_cat["id"],
+                "account_id": pool_acct["id"],
+                "month_key": "2026-12",
+            },
+            headers=amaka,
+        )
+        assert exp_res.status_code == 201
+
+        # Mission Control Overview
+        ov_res = client.get("/api/overview?month=2026-12", headers=amaka)
+        assert ov_res.status_code == 200
+        ov = ov_res.json()
+        assert ov["pool_cash_cents"] == 80_500_000
+        assert ov["safe_to_spend_cents"] == 80_500_000
+        assert ov["pool_funded_cents"] == 85_000_000
+        assert ov["spent_cents"] == 4_500_000
+
+        # Dependent partner has zero shortfall
+        dep_member = next(m for m in ov["partner_funding"] if m["pool_role"] == "dependent")
+        assert dep_member["shortfall_cents"] == 0
+
+        # Filterable Ledger + CSV export
+        tx_res = client.get("/api/transactions?month=2026-12&type=expense", headers=tunde)
+        assert tx_res.status_code == 200
+        assert len(tx_res.json()["transactions"]) == 1
+
+        csv_res = client.get("/api/transactions/export.csv?month=2026-12", headers=tunde)
+        assert csv_res.status_code == 200
+        assert "Shoprite Groceries" in csv_res.text
+        assert "text/csv" in csv_res.headers["content-type"]
+
+    def test_outsider_cannot_access_budgets_or_transactions(self, client, auth_headers):
+        tunde = auth_headers("tunde@example.com", "Tunde")
+        outsider = auth_headers("stranger@example.com", "Stranger")
+
+        client.post(
+            "/api/spaces",
+            json={
+                "name": "Private Space",
+                "currency": "NGN",
+                "monthly_pool_target_cents": 50_000_000,
+                "pool_role": "contributor",
+            },
+            headers=tunde,
+        )
+        # Outsider has no active space -> 404/403
+        assert client.get("/api/budgets", headers=outsider).status_code in (403, 404)
+        assert client.get("/api/overview?month=2026-12", headers=outsider).status_code in (403, 404)
