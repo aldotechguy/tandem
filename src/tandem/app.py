@@ -49,7 +49,7 @@ from tandem.domain.ventures import (
     compute_portfolio_summary,
     compute_venture_metrics,
 )
-from tandem.seed import seed_space_defaults
+from tandem.seed import ensure_partner_wallet, seed_space_defaults
 
 MAX_CENTS = 10_000_000_000_00
 TX_TYPES = {
@@ -312,6 +312,7 @@ def create_app(
             (space_id, user["id"]),
         )
         await seed_space_defaults(db, space_id, currency, monthly_pool_target_cents)
+        await ensure_partner_wallet(db, space_id, user["id"], user["display_name"], currency)
         return json_response(await _space_bundle(db, space_id), status_code=201)
 
     async def join_space(req: RequestContext) -> ResponsePayload:
@@ -389,6 +390,9 @@ def create_app(
             "UPDATE users SET active_space_id = ? WHERE id = ?",
             (space_id, user["id"]),
         )
+        await ensure_partner_wallet(
+            db, space_id, user["id"], user["display_name"], space["currency"]
+        )
         return json_response(await _space_bundle(db, space_id))
 
     async def get_current_space(req: RequestContext) -> ResponsePayload:
@@ -413,11 +417,83 @@ def create_app(
     async def list_accounts(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
         space_id = await _require_active_space_id(user)
+        space = await db.fetch_one("SELECT currency FROM spaces WHERE id = ?", (space_id,))
+        members = await db.fetch_all("SELECT * FROM members WHERE space_id = ?", (space_id,))
+        currency = space["currency"] if space else "NGN"
+        for m in members:
+            await ensure_partner_wallet(db, space_id, m["user_id"], m["display_name"], currency)
         accounts = await db.fetch_all(
             "SELECT * FROM accounts WHERE space_id = ? ORDER BY is_shared DESC, name ASC",
             (space_id,),
         )
         return json_response({"accounts": accounts})
+
+    async def fund_partner_wallet(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user)
+        target_uid = req.params["user_id"]
+        target_member = await db.fetch_one(
+            "SELECT * FROM members WHERE space_id = ? AND user_id = ?",
+            (space_id, target_uid),
+        )
+        if target_member is None:
+            raise APIError(404, "Partner not found in this space")
+
+        data = req.json()
+        amount_cents = require_int(data, "amount_cents", gt_val=0, max_val=MAX_CENTS)
+        source = require_enum(data, "source", {"pool", "external"}, default="pool")
+        month_key = require_month_key(data, "month_key")
+        note = require_str(data, "note", default="", max_len=200).strip()
+
+        space = await db.fetch_one("SELECT currency FROM spaces WHERE id = ?", (space_id,))
+        currency = space["currency"] if space else "NGN"
+        wallet = await ensure_partner_wallet(
+            db, space_id, target_uid, target_member["display_name"], currency
+        )
+
+        now = _now_iso()
+        if source == "pool":
+            pool_acct = await db.fetch_one(
+                "SELECT * FROM accounts WHERE space_id = ? AND is_shared = 1 LIMIT 1",
+                (space_id,),
+            )
+            if pool_acct is not None:
+                await db.execute(
+                    "UPDATE accounts SET balance_cents = balance_cents - ?, updated_at = ? "
+                    "WHERE id = ?",
+                    (amount_cents, now, pool_acct["id"]),
+                )
+
+        await db.execute(
+            "UPDATE accounts SET balance_cents = balance_cents + ?, updated_at = ? WHERE id = ?",
+            (amount_cents, now, wallet["id"]),
+        )
+        title = note or f"Wallet Fund ({source}) -> {target_member['display_name']}"
+        await db.execute(
+            """
+            INSERT INTO transactions (
+                id, space_id, type, amount_cents, currency, title,
+                actor_uid, account_id, paid_out_of_pocket, month_key, occurred_at, notes, created_at
+            ) VALUES (?, ?, 'transfer', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(uuid.uuid4()),
+                space_id,
+                amount_cents,
+                currency,
+                title,
+                user["id"],
+                wallet["id"],
+                1 if source == "external" else 0,
+                month_key,
+                now,
+                f"source={source};target_uid={target_uid}",
+                now,
+            ),
+        )
+        await _award_xp_and_streak(space_id, user["id"], "transfer")
+        updated_wallet = await db.fetch_one("SELECT * FROM accounts WHERE id = ?", (wallet["id"],))
+        return json_response({"wallet": updated_wallet})
 
     async def create_account(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
@@ -596,6 +672,10 @@ def create_app(
         space = bundle["space"]
         members = bundle["members"]
 
+        for m in members:
+            await ensure_partner_wallet(
+                db, space_id, m["user_id"], m["display_name"], space["currency"]
+            )
         accounts = await db.fetch_all("SELECT * FROM accounts WHERE space_id = ?", (space_id,))
         budgets = await db.fetch_all(
             "SELECT * FROM budgets WHERE space_id = ? AND is_archived = 0 ORDER BY sort_order ASC",
@@ -681,6 +761,11 @@ def create_app(
             venture_allocations_cents=0,
         )
 
+        wallet_by_uid = {
+            a["owner_uid"]: a["balance_cents"]
+            for a in accounts
+            if not a["is_shared"] and a.get("owner_uid")
+        }
         partner_funding = []
         for m in members:
             contributed = funded_by_uid.get(m["user_id"], 0)
@@ -694,6 +779,7 @@ def create_app(
                 "contributed_cents": contributed,
                 "shortfall_cents": shortfall,
                 "monthly_allowance_cents": m["monthly_allowance_cents"],
+                "wallet_balance_cents": wallet_by_uid.get(m["user_id"], 0),
             })
 
         return json_response({
@@ -751,7 +837,9 @@ def create_app(
         user = await current_user(req)
         space_id = await _require_active_space_id(user)
         bill_id = req.params["bill_id"]
-        month_key = require_month_key(req.json(), "month_key")
+        data = req.json()
+        month_key = require_month_key(data, "month_key")
+        override_acct_id = optional_str(data, "account_id")
         bill = await db.fetch_one(
             "SELECT * FROM bills WHERE id = ? AND space_id = ?",
             (bill_id, space_id),
@@ -759,6 +847,7 @@ def create_app(
         if bill is None:
             raise APIError(404, "Bill not found")
 
+        pay_acct_id = override_acct_id or bill.get("account_id")
         now = _now_iso()
         await db.execute(
             "UPDATE bills SET last_paid_month_key = ? WHERE id = ?",
@@ -775,14 +864,14 @@ def create_app(
             """,
             (
                 str(uuid.uuid4()), space_id, bill["amount_cents"], currency, bill["title"],
-                bill.get("category_id"), user["id"], bill.get("account_id"), month_key, now, now,
+                bill.get("category_id"), user["id"], pay_acct_id, month_key, now, now,
             ),
         )
-        if bill.get("account_id"):
+        if pay_acct_id:
             await db.execute(
                 "UPDATE accounts SET balance_cents = balance_cents - ?, updated_at = ? "
                 "WHERE id = ? AND space_id = ?",
-                (bill["amount_cents"], now, bill["account_id"], space_id),
+                (bill["amount_cents"], now, pay_acct_id, space_id),
             )
         await _award_xp_and_streak(space_id, user["id"], "bill_paid")
         updated = await db.fetch_one("SELECT * FROM bills WHERE id = ?", (bill_id,))
@@ -1354,6 +1443,7 @@ def create_app(
     app.add_route("GET", "/api/spaces/{space_id}", get_space)
     app.add_route("GET", "/api/accounts", list_accounts)
     app.add_route("POST", "/api/accounts", create_account)
+    app.add_route("POST", "/api/partners/{user_id}/fund", fund_partner_wallet)
     app.add_route("GET", "/api/budgets", list_budgets)
     app.add_route("POST", "/api/budgets", create_budget)
     app.add_route("GET", "/api/transactions/export.csv", export_transactions_csv)

@@ -15,6 +15,8 @@ export function BillsView({ currency, monthKey, bills, accounts, onRefresh }: Pr
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [dueDay, setDueDay] = useState('15');
+  const [createAccountId, setCreateAccountId] = useState(accounts[0]?.id ?? '');
+  const [payAccounts, setPayAccounts] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
 
   async function handleCreate(e: React.FormEvent) {
@@ -25,17 +27,18 @@ export function BillsView({ currency, monthKey, bills, accounts, onRefresh }: Pr
       title: title.trim(),
       amount_cents: amountCents,
       due_day: Math.min(31, Math.max(1, Number(dueDay) || 1)),
-      account_id: accounts[0]?.id ?? null,
+      account_id: createAccountId || accounts[0]?.id || null,
     });
     setTitle('');
     setAmount('');
     onRefresh();
   }
 
-  async function handlePay(billId: string) {
-    setBusyId(billId);
+  async function handlePay(b: BillItem) {
+    setBusyId(b.id);
     try {
-      await api.payBill(billId, monthKey);
+      const selectedAcct = payAccounts[b.id] ?? b.account_id ?? accounts[0]?.id ?? null;
+      await api.payBill(b.id, monthKey, selectedAcct);
       onRefresh();
     } finally {
       setBusyId(null);
@@ -45,17 +48,21 @@ export function BillsView({ currency, monthKey, bills, accounts, onRefresh }: Pr
   return (
     <div className="space-y-6">
       <div className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-6 space-y-4">
-        <h2 className="text-base font-semibold">Recurring Bills ({monthKey})</h2>
+        <h2 className="text-base font-semibold">Camp Upkeep &amp; Bills ({monthKey})</h2>
         {bills.length === 0 ? (
           <div className="py-8 text-center text-xs text-[#A39B8F]">
-            No recurring bills yet. Add rent, power, internet, or subscriptions below.
+            No recurring bills yet. Add rent, power, internet, or personal bills below.
           </div>
         ) : (
           <div className="divide-y divide-[#2E2A24]">
             {bills.map((b) => {
               const paid = b.last_paid_month_key === monthKey;
+              const selectedAcct = payAccounts[b.id] ?? b.account_id ?? accounts[0]?.id ?? '';
               return (
-                <div key={b.id} className="py-3 flex items-center justify-between gap-4">
+                <div
+                  key={b.id}
+                  className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
                   <div className="flex items-center gap-3">
                     {paid ? (
                       <CheckCircle2 className="h-4 w-4 text-[#72B58F] shrink-0" />
@@ -69,15 +76,31 @@ export function BillsView({ currency, monthKey, bills, accounts, onRefresh }: Pr
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <span className="font-mono-num text-sm font-semibold">
                       {formatCurrency(b.amount_cents, currency)}
                     </span>
+                    {!paid && accounts.length > 0 && (
+                      <select
+                        aria-label={`Pay ${b.title} from`}
+                        value={selectedAcct}
+                        onChange={(e) =>
+                          setPayAccounts((prev) => ({ ...prev, [b.id]: e.target.value }))
+                        }
+                        className="bg-[#141311] border border-[#2E2A24] rounded-xl px-2.5 py-1.5 text-xs"
+                      >
+                        {accounts.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     {!paid && (
                       <button
                         type="button"
                         disabled={busyId === b.id}
-                        onClick={() => handlePay(b.id)}
+                        onClick={() => handlePay(b)}
                         className="px-3 py-1.5 rounded-xl bg-[#5E9E7A] hover:bg-[#6FB08B] text-[#141311] text-xs font-semibold"
                       >
                         {busyId === b.id ? 'Paying...' : 'Mark Paid'}
@@ -93,9 +116,9 @@ export function BillsView({ currency, monthKey, bills, accounts, onRefresh }: Pr
 
       <form
         onSubmit={handleCreate}
-        className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-5 flex flex-col sm:flex-row gap-3 items-end"
+        className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-5 flex flex-col sm:flex-row flex-wrap gap-3 items-end"
       >
-        <div className="flex-1 w-full">
+        <div className="flex-1 min-w-[160px] w-full">
           <label className="block text-xs text-[#A39B8F] mb-1">Bill Title</label>
           <input
             type="text"
@@ -110,6 +133,7 @@ export function BillsView({ currency, monthKey, bills, accounts, onRefresh }: Pr
           <label className="block text-xs text-[#A39B8F] mb-1">Amount</label>
           <input
             type="text"
+            inputMode="decimal"
             required
             placeholder="45,000"
             value={amount}
@@ -128,6 +152,22 @@ export function BillsView({ currency, monthKey, bills, accounts, onRefresh }: Pr
             className="w-20 bg-[#141311] border border-[#2E2A24] rounded-xl px-3 py-2 text-xs font-mono-num"
           />
         </div>
+        {accounts.length > 0 && (
+          <div>
+            <label className="block text-xs text-[#A39B8F] mb-1">Pay From</label>
+            <select
+              value={createAccountId || accounts[0]?.id || ''}
+              onChange={(e) => setCreateAccountId(e.target.value)}
+              className="bg-[#141311] border border-[#2E2A24] rounded-xl px-3 py-2 text-xs"
+            >
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <button
           type="submit"
           className="px-4 py-2 rounded-xl bg-[#5E9E7A] hover:bg-[#6FB08B] text-[#141311] font-semibold text-xs"
