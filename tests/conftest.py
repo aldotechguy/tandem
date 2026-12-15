@@ -13,8 +13,9 @@ def db_conn():
     conn = sqlite3.connect(":memory:", check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
-    schema_path = Path(__file__).resolve().parents[1] / "migrations" / "0001_initial.sql"
-    conn.executescript(schema_path.read_text(encoding="utf-8"))
+    migrations_dir = Path(__file__).resolve().parents[1] / "migrations"
+    for sql_file in sorted(migrations_dir.glob("*.sql")):
+        conn.executescript(sql_file.read_text(encoding="utf-8"))
     yield conn
     conn.close()
 
