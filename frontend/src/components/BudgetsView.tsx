@@ -40,10 +40,10 @@ export function BudgetsView({ currency, budgets, onBudgetCreated }: Props) {
           const pct = b.monthly_cap_cents > 0 ? Math.min(100, (spent / b.monthly_cap_cents) * 100) : 0;
           const barColor =
             b.status === 'over_cap'
-              ? 'bg-red-500'
+              ? 'bg-[#C95D5D]'
               : b.status === 'approaching_cap'
-                ? 'bg-amber-500'
-                : 'bg-emerald-500';
+                ? 'bg-[#D49A56]'
+                : 'bg-[#5E9E7A]';
           const badge =
             b.status === 'over_cap'
               ? 'Over Pack'
@@ -52,30 +52,30 @@ export function BudgetsView({ currency, budgets, onBudgetCreated }: Props) {
                 : 'Cozy Buffer';
 
           return (
-            <div key={b.id} className="bg-[#121A26] border border-[#1F2A3A] rounded-2xl p-5 space-y-2.5">
+            <div key={b.id} className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-5 space-y-2.5">
               <div className="flex items-center justify-between">
                 <div>
                   <div className="font-semibold text-sm">{b.name}</div>
-                  <div className="text-[11px] uppercase tracking-wider text-[#94A3B8]">
+                  <div className="text-[11px] uppercase tracking-wider text-[#A39B8F]">
                     {b.bucket}
                   </div>
                 </div>
                 <span
                   className={`text-xs font-medium ${
                     b.status === 'over_cap'
-                      ? 'text-red-400'
+                      ? 'text-[#D97575]'
                       : b.status === 'approaching_cap'
-                        ? 'text-amber-400'
-                        : 'text-emerald-400'
+                        ? 'text-[#D49A56]'
+                        : 'text-[#72B58F]'
                   }`}
                 >
                   {badge}
                 </span>
               </div>
-              <div className="h-2 rounded-full bg-[#0B1017] overflow-hidden">
+              <div className="h-2 rounded-full bg-[#141311] overflow-hidden">
                 <div className={`h-full ${barColor}`} style={{ width: `${pct}%` }} />
               </div>
-              <div className="flex justify-between text-xs font-mono-num text-[#94A3B8]">
+              <div className="flex justify-between text-xs font-mono-num text-[#A39B8F]">
                 <span>{formatCurrency(spent, currency)} used</span>
                 <span>Pack {formatCurrency(b.monthly_cap_cents, currency)}</span>
               </div>
@@ -86,25 +86,25 @@ export function BudgetsView({ currency, budgets, onBudgetCreated }: Props) {
 
       <form
         onSubmit={handleAdd}
-        className="bg-[#121A26] border border-[#1F2A3A] rounded-2xl p-5 flex flex-col sm:flex-row gap-3 items-end"
+        className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-5 flex flex-col sm:flex-row gap-3 items-end"
       >
         <div className="flex-1 w-full">
-          <label className="block text-xs text-[#94A3B8] mb-1">New Supply Pack</label>
+          <label className="block text-xs text-[#A39B8F] mb-1">New Supply Pack</label>
           <input
             type="text"
             required
             placeholder="e.g. Medical & Pharmacy"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full bg-[#0B1017] border border-[#1F2A3A] rounded-xl px-3 py-2.5 text-xs"
+            className="w-full bg-[#141311] border border-[#2E2A24] rounded-xl px-3 py-2.5 text-xs"
           />
         </div>
         <div>
-          <label className="block text-xs text-[#94A3B8] mb-1">Bucket</label>
+          <label className="block text-xs text-[#A39B8F] mb-1">Bucket</label>
           <select
             value={bucket}
             onChange={(e) => setBucket(e.target.value as BucketType)}
-            className="bg-[#0B1017] border border-[#1F2A3A] rounded-xl px-3 py-2.5 text-xs"
+            className="bg-[#141311] border border-[#2E2A24] rounded-xl px-3 py-2.5 text-xs"
           >
             <option value="needs">Needs</option>
             <option value="wants">Wants</option>
@@ -112,7 +112,7 @@ export function BudgetsView({ currency, budgets, onBudgetCreated }: Props) {
           </select>
         </div>
         <div>
-          <label className="block text-xs text-[#94A3B8] mb-1">Monthly Cap</label>
+          <label className="block text-xs text-[#A39B8F] mb-1">Monthly Cap</label>
           <input
             type="text"
             inputMode="decimal"
@@ -120,13 +120,13 @@ export function BudgetsView({ currency, budgets, onBudgetCreated }: Props) {
             placeholder="50,000"
             value={cap}
             onChange={(e) => setCap(e.target.value)}
-            className="w-32 bg-[#0B1017] border border-[#1F2A3A] rounded-xl px-3 py-2.5 text-xs font-mono-num"
+            className="w-32 bg-[#141311] border border-[#2E2A24] rounded-xl px-3 py-2.5 text-xs font-mono-num"
           />
         </div>
         <button
           type="submit"
           disabled={saving}
-          className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#0B1017] font-semibold text-xs"
+          className="px-4 py-2.5 rounded-xl bg-[#5E9E7A] hover:bg-[#6FB08B] text-[#141311] font-semibold text-xs"
         >
           {saving ? 'Adding...' : 'Add Pack'}
         </button>

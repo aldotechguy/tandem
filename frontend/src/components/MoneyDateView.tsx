@@ -41,13 +41,13 @@ export function MoneyDateView({ monthKey, closeout, onRefresh }: Props) {
   return (
     <form
       onSubmit={handleSave}
-      className="bg-[#111722] border border-[#1F2A3A] rounded-2xl p-6 max-w-2xl space-y-5"
+      className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-6 max-w-2xl space-y-5"
     >
       <div className="flex items-center gap-2.5">
-        <CalendarCheck className="h-5 w-5 text-emerald-400" />
+        <CalendarCheck className="h-5 w-5 text-[#72B58F]" />
         <div>
           <h2 className="text-base font-semibold">Monthly Money Date ({monthKey})</h2>
-          <p className="text-xs text-[#94A3B8]">Complete your guided closeout for +100 Co-Op XP</p>
+          <p className="text-xs text-[#A39B8F]">Complete your guided closeout for +100 Co-Op XP</p>
         </div>
       </div>
 
@@ -59,15 +59,15 @@ export function MoneyDateView({ monthKey, closeout, onRefresh }: Props) {
               key={s.id}
               className={`flex items-center gap-3 p-3.5 rounded-xl border cursor-pointer text-sm ${
                 checked
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-[#F1F5F9]'
-                  : 'bg-[#17202E] border-[#1F2A3A] text-[#94A3B8]'
+                  ? 'bg-[#5E9E7A]/10 border-[#5E9E7A]/30 text-[#F4EFE6]'
+                  : 'bg-[#24211D] border-[#2E2A24] text-[#A39B8F]'
               }`}
             >
               <input
                 type="checkbox"
                 checked={checked}
                 onChange={() => toggleStep(s.id)}
-                className="accent-emerald-500"
+                className="accent-[#5E9E7A]"
               />
               <span>{s.label}</span>
             </label>
@@ -76,19 +76,19 @@ export function MoneyDateView({ monthKey, closeout, onRefresh }: Props) {
       </div>
 
       <div>
-        <label className="block text-xs text-[#94A3B8] mb-1">Surplus Allocation Note</label>
+        <label className="block text-xs text-[#A39B8F] mb-1">Surplus Allocation Note</label>
         <input
           type="text"
           placeholder="e.g. Swept ₦150,000 surplus into Annual Rent Sinking Fund"
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          className="w-full bg-[#090D12] border border-[#1F2A3A] rounded-xl px-3.5 py-2.5 text-xs"
+          className="w-full bg-[#141311] border border-[#2E2A24] rounded-xl px-3.5 py-2.5 text-xs"
         />
       </div>
 
       <button
         type="submit"
-        className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#090D12] font-semibold text-xs"
+        className="px-5 py-2.5 rounded-xl bg-[#5E9E7A] hover:bg-[#6FB08B] text-[#141311] font-semibold text-xs"
       >
         {saved ? 'Closeout Saved (+100 XP)!' : 'Save Monthly Closeout'}
       </button>

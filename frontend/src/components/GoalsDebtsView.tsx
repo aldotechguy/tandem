@@ -68,18 +68,18 @@ export function GoalsDebtsView({ currency, monthKey, goals, debts, accounts, onR
     <div className="space-y-8">
       <section className="space-y-4">
         <div className="flex items-center gap-2">
-          <Gem className="h-5 w-5 text-emerald-400" />
+          <Gem className="h-5 w-5 text-[#72B58F]" />
           <h2 className="text-base font-semibold">Treasure Chests &amp; Sinking Funds</h2>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {goals.map((g) => {
             const pct = g.target_cents > 0 ? Math.min(100, (g.current_cents / g.target_cents) * 100) : 0;
             return (
-              <div key={g.id} className="bg-[#121A26] border border-[#1F2A3A] rounded-2xl p-5 space-y-3">
+              <div key={g.id} className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-5 space-y-3">
                 <div className="flex justify-between items-center">
                   <div>
                     <div className="font-semibold text-sm">{g.title}</div>
-                    <div className="text-[11px] text-emerald-400 font-mono-num">
+                    <div className="text-[11px] text-[#72B58F] font-mono-num">
                       {Math.round(pct)}% filled
                     </div>
                   </div>
@@ -93,18 +93,18 @@ export function GoalsDebtsView({ currency, monthKey, goals, debts, accounts, onR
                       });
                       onRefresh('+50 XP · Treasure Chest funded!');
                     }}
-                    className="px-3.5 py-2 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-xs font-semibold"
+                    className="px-3.5 py-2 rounded-xl bg-[#5E9E7A]/15 text-[#72B58F] border border-[#5E9E7A]/30 text-xs font-semibold"
                   >
                     + Fill Chest
                   </button>
                 </div>
-                <div className="h-2.5 rounded-full bg-[#0B1017] overflow-hidden">
+                <div className="h-2.5 rounded-full bg-[#141311] overflow-hidden">
                   <div
-                    className="h-full bg-gradient-to-r from-emerald-500 to-teal-400"
+                    className="h-full bg-[#5E9E7A]"
                     style={{ width: `${pct}%` }}
                   />
                 </div>
-                <div className="flex justify-between text-xs font-mono-num text-[#94A3B8]">
+                <div className="flex justify-between text-xs font-mono-num text-[#A39B8F]">
                   <span>{formatCurrency(g.current_cents, currency)}</span>
                   <span>Target {formatCurrency(g.target_cents, currency)}</span>
                 </div>
@@ -115,32 +115,32 @@ export function GoalsDebtsView({ currency, monthKey, goals, debts, accounts, onR
 
         <form
           onSubmit={handleAddGoal}
-          className="bg-[#121A26] border border-[#1F2A3A] rounded-2xl p-4 flex flex-col sm:flex-row gap-3 items-end"
+          className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-4 flex flex-col sm:flex-row gap-3 items-end"
         >
           <div className="flex-1 w-full">
-            <label className="block text-xs text-[#94A3B8] mb-1">New Treasure Chest</label>
+            <label className="block text-xs text-[#A39B8F] mb-1">New Treasure Chest</label>
             <input
               type="text"
               placeholder="e.g. Annual Rent Reserve"
               value={goalTitle}
               onChange={(e) => setGoalTitle(e.target.value)}
-              className="w-full bg-[#0B1017] border border-[#1F2A3A] rounded-xl px-3 py-2.5 text-xs"
+              className="w-full bg-[#141311] border border-[#2E2A24] rounded-xl px-3 py-2.5 text-xs"
             />
           </div>
           <div>
-            <label className="block text-xs text-[#94A3B8] mb-1">Target</label>
+            <label className="block text-xs text-[#A39B8F] mb-1">Target</label>
             <input
               type="text"
               inputMode="decimal"
               placeholder="2,500,000"
               value={goalTarget}
               onChange={(e) => setGoalTarget(e.target.value)}
-              className="w-36 bg-[#0B1017] border border-[#1F2A3A] rounded-xl px-3 py-2.5 text-xs font-mono-num"
+              className="w-36 bg-[#141311] border border-[#2E2A24] rounded-xl px-3 py-2.5 text-xs font-mono-num"
             />
           </div>
           <button
             type="submit"
-            className="px-4 py-2.5 rounded-xl bg-emerald-500 text-[#0B1017] font-semibold text-xs"
+            className="px-4 py-2.5 rounded-xl bg-[#5E9E7A] text-[#141311] font-semibold text-xs"
           >
             Add Chest
           </button>
@@ -150,14 +150,14 @@ export function GoalsDebtsView({ currency, monthKey, goals, debts, accounts, onR
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Swords className="h-5 w-5 text-amber-400" />
+            <Swords className="h-5 w-5 text-[#D49A56]" />
             <h2 className="text-base font-semibold">Debt Bosses &amp; Battle Plan</h2>
           </div>
           <div className="flex items-center gap-2">
             <select
               value={strategy}
               onChange={(e) => setStrategy(e.target.value as 'avalanche' | 'snowball')}
-              className="bg-[#121A26] border border-[#1F2A3A] rounded-xl px-3 py-2 text-xs"
+              className="bg-[#1C1A17] border border-[#2E2A24] rounded-xl px-3 py-2 text-xs"
             >
               <option value="avalanche">Avalanche (Highest APR)</option>
               <option value="snowball">Snowball (Smallest Boss)</option>
@@ -168,21 +168,21 @@ export function GoalsDebtsView({ currency, monthKey, goals, debts, accounts, onR
               aria-label="Extra monthly debt payment"
               value={extraPay}
               onChange={(e) => setExtraPay(e.target.value)}
-              className="w-28 bg-[#121A26] border border-[#1F2A3A] rounded-xl px-3 py-2 text-xs font-mono-num"
+              className="w-28 bg-[#1C1A17] border border-[#2E2A24] rounded-xl px-3 py-2 text-xs font-mono-num"
             />
           </div>
         </div>
 
         {sim && (
-          <div className="bg-[#192334] border border-[#243247] rounded-2xl p-4 flex flex-wrap gap-6 text-xs">
+          <div className="bg-[#24211D] border border-[#38332C] rounded-2xl p-4 flex flex-wrap gap-6 text-xs">
             <div>
-              <span className="text-[#94A3B8]">Victory Timeline: </span>
-              <span className="font-mono-num font-bold text-emerald-400">
+              <span className="text-[#A39B8F]">Victory Timeline: </span>
+              <span className="font-mono-num font-bold text-[#72B58F]">
                 {sim.months_to_debt_free} months
               </span>
             </div>
             <div>
-              <span className="text-[#94A3B8]">Projected Interest: </span>
+              <span className="text-[#A39B8F]">Projected Interest: </span>
               <span className="font-mono-num font-bold">
                 {formatCurrency(sim.total_interest_cents, currency)}
               </span>
@@ -197,11 +197,11 @@ export function GoalsDebtsView({ currency, monthKey, goals, debts, accounts, onR
                 ? Math.min(100, Math.round((d.current_balance_cents / d.starting_balance_cents) * 100))
                 : 0;
             return (
-              <div key={d.id} className="bg-[#121A26] border border-[#1F2A3A] rounded-2xl p-5 space-y-3">
+              <div key={d.id} className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-5 space-y-3">
                 <div className="flex justify-between items-center">
                   <div>
                     <div className="font-semibold text-sm">{d.name}</div>
-                    <div className="text-xs text-[#94A3B8] font-mono-num">
+                    <div className="text-xs text-[#A39B8F] font-mono-num">
                       {d.apr_percent}% APR · {hpPct}% Boss HP left
                     </div>
                   </div>
@@ -215,13 +215,13 @@ export function GoalsDebtsView({ currency, monthKey, goals, debts, accounts, onR
                       });
                       onRefresh('+50 XP · Boss hit landed!');
                     }}
-                    className="px-3.5 py-2 rounded-xl bg-amber-500/15 text-amber-400 border border-amber-500/30 text-xs font-semibold"
+                    className="px-3.5 py-2 rounded-xl bg-[#D49A56]/15 text-[#D49A56] border border-[#D49A56]/30 text-xs font-semibold"
                   >
                     Strike Boss
                   </button>
                 </div>
-                <div className="h-2.5 rounded-full bg-[#0B1017] overflow-hidden">
-                  <div className="h-full bg-amber-500" style={{ width: `${hpPct}%` }} />
+                <div className="h-2.5 rounded-full bg-[#141311] overflow-hidden">
+                  <div className="h-full bg-[#D49A56]" style={{ width: `${hpPct}%` }} />
                 </div>
                 <div className="text-base font-bold font-mono-num">
                   {formatCurrency(d.current_balance_cents, currency)} remaining
@@ -233,52 +233,52 @@ export function GoalsDebtsView({ currency, monthKey, goals, debts, accounts, onR
 
         <form
           onSubmit={handleAddDebt}
-          className="bg-[#121A26] border border-[#1F2A3A] rounded-2xl p-4 flex flex-col sm:flex-row gap-3 items-end"
+          className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-4 flex flex-col sm:flex-row gap-3 items-end"
         >
           <div className="flex-1 w-full">
-            <label className="block text-xs text-[#94A3B8] mb-1">Boss Name</label>
+            <label className="block text-xs text-[#A39B8F] mb-1">Boss Name</label>
             <input
               type="text"
               placeholder="e.g. Car Loan"
               value={debtName}
               onChange={(e) => setDebtName(e.target.value)}
-              className="w-full bg-[#0B1017] border border-[#1F2A3A] rounded-xl px-3 py-2.5 text-xs"
+              className="w-full bg-[#141311] border border-[#2E2A24] rounded-xl px-3 py-2.5 text-xs"
             />
           </div>
           <div>
-            <label className="block text-xs text-[#94A3B8] mb-1">HP (Balance)</label>
+            <label className="block text-xs text-[#A39B8F] mb-1">HP (Balance)</label>
             <input
               type="text"
               inputMode="decimal"
               placeholder="1,000,000"
               value={debtBal}
               onChange={(e) => setDebtBal(e.target.value)}
-              className="w-32 bg-[#0B1017] border border-[#1F2A3A] rounded-xl px-3 py-2.5 text-xs font-mono-num"
+              className="w-32 bg-[#141311] border border-[#2E2A24] rounded-xl px-3 py-2.5 text-xs font-mono-num"
             />
           </div>
           <div>
-            <label className="block text-xs text-[#94A3B8] mb-1">APR %</label>
+            <label className="block text-xs text-[#A39B8F] mb-1">APR %</label>
             <input
               type="text"
               inputMode="decimal"
               value={debtApr}
               onChange={(e) => setDebtApr(e.target.value)}
-              className="w-20 bg-[#0B1017] border border-[#1F2A3A] rounded-xl px-3 py-2.5 text-xs font-mono-num"
+              className="w-20 bg-[#141311] border border-[#2E2A24] rounded-xl px-3 py-2.5 text-xs font-mono-num"
             />
           </div>
           <div>
-            <label className="block text-xs text-[#94A3B8] mb-1">Min Strike</label>
+            <label className="block text-xs text-[#A39B8F] mb-1">Min Strike</label>
             <input
               type="text"
               inputMode="decimal"
               value={debtMin}
               onChange={(e) => setDebtMin(e.target.value)}
-              className="w-28 bg-[#0B1017] border border-[#1F2A3A] rounded-xl px-3 py-2.5 text-xs font-mono-num"
+              className="w-28 bg-[#141311] border border-[#2E2A24] rounded-xl px-3 py-2.5 text-xs font-mono-num"
             />
           </div>
           <button
             type="submit"
-            className="px-4 py-2.5 rounded-xl bg-emerald-500 text-[#0B1017] font-semibold text-xs"
+            className="px-4 py-2.5 rounded-xl bg-[#5E9E7A] text-[#141311] font-semibold text-xs"
           >
             Add Boss
           </button>

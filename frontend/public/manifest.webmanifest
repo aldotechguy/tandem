@@ -4,8 +4,8 @@
   "description": "Co-op couples & family money mastery, sinking funds, debt bosses, and ventures.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0B1017",
-  "theme_color": "#0B1017",
+  "background_color": "#141311",
+  "theme_color": "#141311",
   "orientation": "portrait-primary",
   "icons": [
     {
