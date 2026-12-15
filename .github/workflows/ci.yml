@@ -1,0 +1,42 @@
+name: TanDem CI & Regression Suite
+
+on:
+  push:
+    branches: ["main", "sprint-*"]
+  pull_request:
+    branches: ["main", "sprint-*"]
+
+jobs:
+  backend-tdd-and-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          python-version: "3.12"
+      - name: Install Python dependencies
+        run: uv sync --dev
+      - name: Ruff lint
+        run: uv run ruff check .
+      - name: Run pytest (Unit, Integration, Security, Regression)
+        run: uv run pytest -v
+
+  frontend-tests-and-build:
+    runs-on: ubuntu-latest
+    if: hashFiles('frontend/package.json') != ''
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: Run Vitest
+        run: npm test -- --run
+      - name: Production build
+        run: npm run build

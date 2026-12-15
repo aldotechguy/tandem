@@ -1,0 +1,36 @@
+[project]
+name = "tandem"
+version = "0.1.0"
+description = "TanDem (Mission Control) — Couples Money Mastery, Ventures & Cash Flow System on Cloudflare Python Workers"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "pydantic>=2.9.0",
+    "pyjwt[crypto]>=2.9.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "httpx>=0.27.0",
+    "ruff>=0.7.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = [
+    "unit: Pure domain unit tests (TDD)",
+    "integration: API and SQLite/D1 integration tests",
+    "security: Adversarial Dirty Dozen security & isolation tests",
+    "regression: Full sprint regression suite",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
