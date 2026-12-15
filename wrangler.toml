@@ -1,4 +1,4 @@
-name = "tandem-mission-control"
+name = "tandem"
 main = "src/entry.py"
 compatibility_date = "2025-11-01"
 compatibility_flags = ["python_workers"]
