@@ -219,6 +219,17 @@ def create_app(
                         user["id"],
                     ),
                 )
+                row = await db.fetch_one(
+                    "SELECT COALESCE(SUM(monthly_contribution_target_cents), 0) AS total "
+                    "FROM members WHERE space_id = ? AND pool_role = 'contributor'",
+                    (space_id,),
+                )
+                new_pool_target = row["total"] if row else 0
+                await db.execute(
+                    "UPDATE spaces SET monthly_pool_target_cents = ?, updated_at = ? "
+                    "WHERE id = ?",
+                    (new_pool_target, _now_iso(), space_id),
+                )
 
         updated_user = await db.fetch_one("SELECT * FROM users WHERE id = ?", (user["id"],))
         return json_response({"user": updated_user})
@@ -300,7 +311,7 @@ def create_app(
             "UPDATE users SET active_space_id = ? WHERE id = ?",
             (space_id, user["id"]),
         )
-        await seed_space_defaults(db, space_id, currency)
+        await seed_space_defaults(db, space_id, currency, monthly_pool_target_cents)
         return json_response(await _space_bundle(db, space_id), status_code=201)
 
     async def join_space(req: RequestContext) -> ResponsePayload:
@@ -636,10 +647,11 @@ def create_app(
             debt_minimums_cents=debt_minimums_cents,
             reserved_sinking_cents=0,
         )
+        effective_pool_target = space["monthly_pool_target_cents"] or pool_funded_cents
         burn_rate = compute_burn_rate(
             spent_cents=spent_cents,
             total_budget_cents=total_budget_cents,
-            planned_pool_cents=space["monthly_pool_target_cents"],
+            planned_pool_cents=effective_pool_target,
             day_of_month=day_of_month,
             days_in_month=days_in_month,
         )
@@ -649,7 +661,7 @@ def create_app(
             future_cents=bucket_totals["future"],
         )
         unallocated_cents = compute_zero_based_unallocated(
-            planned_pool_cents=space["monthly_pool_target_cents"],
+            planned_pool_cents=effective_pool_target,
             allocated_caps_cents=total_budget_cents,
             bills_cents=unpaid_bills_cents,
             sinking_funds_cents=0,
