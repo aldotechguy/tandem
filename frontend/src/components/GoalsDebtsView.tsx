@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Gem, Swords } from 'lucide-react';
+import { Gem, Swords, Trash2 } from 'lucide-react';
 import { api, type Account, type DebtItem, type DebtSimulation, type GoalItem } from '../lib/api';
 import { formatCurrency, parseMajorToCents, type CurrencyCode } from '../lib/currency';
 
@@ -83,21 +83,34 @@ export function GoalsDebtsView({ currency, monthKey, goals, debts, accounts, onR
                       {Math.round(pct)}% filled
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await api.contributeGoal(g.id, {
-                        amount_cents:
-                          g.monthly_target_cents || Math.max(100, Math.round(g.target_cents / 12)),
-                        account_id: accounts[0]?.id ?? null,
-                        month_key: monthKey,
-                      });
-                      onRefresh('+50 XP · Treasure Chest funded!');
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-[#5E9E7A]/15 text-[#72B58F] border border-[#5E9E7A]/30 text-xs font-semibold"
-                  >
-                    + Fill Chest
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await api.contributeGoal(g.id, {
+                          amount_cents:
+                            g.monthly_target_cents || Math.max(100, Math.round(g.target_cents / 12)),
+                          account_id: accounts[0]?.id ?? null,
+                          month_key: monthKey,
+                        });
+                        onRefresh('+50 XP · Treasure Chest funded!');
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-[#5E9E7A]/15 text-[#72B58F] border border-[#5E9E7A]/30 text-xs font-semibold"
+                    >
+                      + Fill Chest
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete ${g.title}`}
+                      onClick={async () => {
+                        await api.deleteGoal(g.id);
+                        onRefresh('Treasure Chest removed & Unassigned synced!');
+                      }}
+                      className="p-1.5 text-[#A39B8F] hover:text-[#D97575]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
                 <div className="h-2.5 rounded-full bg-[#141311] overflow-hidden">
                   <div
@@ -206,20 +219,33 @@ export function GoalsDebtsView({ currency, monthKey, goals, debts, accounts, onR
                       {d.apr_percent}% APR · {hpPct}% Boss HP left
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await api.payDebt(d.id, {
-                        amount_cents: d.minimum_payment_cents || 1_000_000,
-                        account_id: accounts[0]?.id ?? null,
-                        month_key: monthKey,
-                      });
-                      onRefresh('+50 XP · Boss hit landed!');
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-[#D49A56]/15 text-[#D49A56] border border-[#D49A56]/30 text-xs font-semibold"
-                  >
-                    Strike Boss
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await api.payDebt(d.id, {
+                          amount_cents: d.minimum_payment_cents || 1_000_000,
+                          account_id: accounts[0]?.id ?? null,
+                          month_key: monthKey,
+                        });
+                        onRefresh('+50 XP · Boss hit landed!');
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-[#D49A56]/15 text-[#D49A56] border border-[#D49A56]/30 text-xs font-semibold"
+                    >
+                      Strike Boss
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete ${d.name}`}
+                      onClick={async () => {
+                        await api.deleteDebt(d.id);
+                        onRefresh('Debt Boss removed & Safe-to-Spend synced!');
+                      }}
+                      className="p-1.5 text-[#A39B8F] hover:text-[#D97575]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
                 <div className="h-2.5 rounded-full bg-[#141311] overflow-hidden">
                   <div className="h-full bg-[#D49A56]" style={{ width: `${hpPct}%` }} />

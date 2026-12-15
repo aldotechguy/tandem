@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Trash2 } from 'lucide-react';
 import { api, type Account, type PortfolioSummary, type VentureItem } from '../lib/api';
 import { formatCurrency, parseMajorToCents, type CurrencyCode } from '../lib/currency';
 
@@ -74,11 +75,24 @@ export function VenturesView({ monthKey, ventures, portfolio, accounts, onRefres
                     {v.venture_type} · {v.currency} · {v.status}
                   </div>
                 </div>
-                <div className="text-right font-mono-num text-xs">
-                  <div className={v.metrics.total_roi_pct >= 0 ? 'text-[#72B58F]' : 'text-[#D97575]'}>
-                    {v.metrics.total_roi_pct}% ROI
+                <div className="flex items-start gap-2">
+                  <div className="text-right font-mono-num text-xs">
+                    <div className={v.metrics.total_roi_pct >= 0 ? 'text-[#72B58F]' : 'text-[#D97575]'}>
+                      {v.metrics.total_roi_pct}% ROI
+                    </div>
+                    <div className="text-[#A39B8F]">{v.metrics.payback_pct}% payback</div>
                   </div>
-                  <div className="text-[#A39B8F]">{v.metrics.payback_pct}% payback</div>
+                  <button
+                    type="button"
+                    aria-label={`Delete ${v.name}`}
+                    onClick={async () => {
+                      await api.deleteVenture(v.id);
+                      onRefresh();
+                    }}
+                    className="p-1 text-[#A39B8F] hover:text-[#D97575]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
                 </div>
               </div>
 

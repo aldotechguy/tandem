@@ -297,12 +297,15 @@ export function MissionControlShell({
               currency={space.currency}
               monthKey={monthKey}
               transactions={transactions}
+              accounts={accounts}
+              budgets={overview.budgets}
+              onRefresh={refreshData}
             />
           ) : activeTab === 'budgets' ? (
             <BudgetsView
               currency={space.currency}
               budgets={overview.budgets}
-              onBudgetCreated={() => refreshData('Supply Pack added!')}
+              onBudgetCreated={(msg) => refreshData(msg ?? 'Supply Pack updated!')}
             />
           ) : activeTab === 'bills' ? (
             <BillsView
@@ -310,7 +313,7 @@ export function MissionControlShell({
               monthKey={monthKey}
               bills={bills}
               accounts={accounts}
-              onRefresh={() => refreshData('+25 XP · Camp Upkeep paid!')}
+              onRefresh={(msg) => refreshData(msg ?? '+25 XP · Camp Upkeep paid!')}
             />
           ) : activeTab === 'goals' ? (
             <GoalsDebtsView
