@@ -1,0 +1,29 @@
+from __future__ import annotations
+
+from typing import Any
+
+from workers import WorkerEntrypoint
+
+from tandem.app import create_app
+from tandem.db import D1Database
+
+
+class Default(WorkerEntrypoint):
+    """Cloudflare Python Worker entrypoint."""
+
+    async def fetch(self, request: Any) -> Any:
+        url = str(request.url)
+        path = "/" + url.split("://", 1)[1].split("/", 1)[1] if "://" in url else url
+        if not path.startswith("/api/"):
+            return await self.env.ASSETS.fetch(request)
+
+        import asgi  # Provided by Cloudflare Python Workers runtime
+
+        d1 = getattr(self.env, "tandem_db", None) or getattr(self.env, "DB", None)
+        app = create_app(
+            db=D1Database(d1),
+            environment=getattr(self.env, "ENVIRONMENT", "production"),
+            access_aud=getattr(self.env, "ACCESS_AUD", ""),
+            access_team_domain=getattr(self.env, "ACCESS_TEAM_DOMAIN", ""),
+        )
+        return await asgi.fetch(app, request, self.env)
