@@ -16,6 +16,7 @@ export default function App() {
         const me = await api.getMe();
         if (!active) return;
         setUser(me);
+        document.documentElement.setAttribute('data-theme', me.gender_theme ?? 'neutral');
         if (me.active_space_id) {
           const current = await api.getCurrentSpace();
           if (active) setBundle(current);
@@ -35,7 +36,7 @@ export default function App() {
   if (loading) {
     return (
       <div className="min-h-screen bg-[#141311] text-[#A39B8F] flex items-center justify-center text-sm">
-        Connecting to TanDem Mission Control...
+        Connecting to TanDem...
       </div>
     );
   }
@@ -55,5 +56,11 @@ export default function App() {
     return <PairingOnboarding userEmail={user.email} onPaired={setBundle} />;
   }
 
-  return <MissionControlShell bundle={bundle} />;
+  return (
+    <MissionControlShell
+      user={user}
+      bundle={bundle}
+      onUserUpdated={(updated) => setUser(updated)}
+    />
+  );
 }

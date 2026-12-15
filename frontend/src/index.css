@@ -1,17 +1,68 @@
 @import "tailwindcss";
 
+:root,
+:root[data-theme="neutral"] {
+  --td-canvas: #141311;
+  --td-surface: #1C1A17;
+  --td-elevated: #24211D;
+  --td-border: #2E2A24;
+  --td-text: #F4EFE6;
+  --td-muted: #A39B8F;
+  --td-accent: #5E9E7A;
+  --td-accent-warm: #D49A56;
+  --td-font-display: 'Fraunces', Georgia, serif;
+  --td-font-body: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+:root[data-theme="masculine"] {
+  --td-canvas: #121316;
+  --td-surface: #1A1C20;
+  --td-elevated: #22252B;
+  --td-border: #2B2E35;
+  --td-text: #F2F2F0;
+  --td-muted: #989DA6;
+  --td-accent: #4E9A7B;
+  --td-accent-warm: #C88A4B;
+  --td-font-display: 'Space Grotesk', system-ui, sans-serif;
+  --td-font-body: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+:root[data-theme="feminine"] {
+  --td-canvas: #161116;
+  --td-surface: #201820;
+  --td-elevated: #291F29;
+  --td-border: #352834;
+  --td-text: #F7F1F3;
+  --td-muted: #B6A4B2;
+  --td-accent: #D48996;
+  --td-accent-warm: #D9B382;
+  --td-font-display: 'Cormorant Garamond', Georgia, serif;
+  --td-font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
+}
+
 @layer base {
   body {
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    background-color: #141311;
-    color: #F4EFE6;
+    font-family: var(--td-font-body);
+    background-color: var(--td-canvas);
+    color: var(--td-text);
   }
 
   h1, h2, h3, .font-display {
-    font-family: 'Fraunces', Georgia, serif;
+    font-family: var(--td-font-display);
     letter-spacing: -0.015em;
   }
 }
+
+/* Map base surface/accent utilities cleanly to active theme variables */
+.bg-\[\#141311\] { background-color: var(--td-canvas) !important; }
+.bg-\[\#1C1A17\], .bg-\[\#1C1A17\]\/80, .bg-\[\#1C1A17\]\/95 { background-color: var(--td-surface) !important; }
+.bg-\[\#24211D\] { background-color: var(--td-elevated) !important; }
+.border-\[\#2E2A24\] { border-color: var(--td-border) !important; }
+.text-\[\#F4EFE6\] { color: var(--td-text) !important; }
+.text-\[\#A39B8F\] { color: var(--td-muted) !important; }
+.bg-\[\#5E9E7A\] { background-color: var(--td-accent) !important; }
+.text-\[\#72B58F\] { color: var(--td-accent) !important; }
+.text-\[\#D49A56\] { color: var(--td-accent-warm) !important; }
 
 .font-mono-num {
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
