@@ -1,0 +1,57 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { OverviewView } from './OverviewView';
+import type { OverviewData } from '../lib/api';
+
+describe('OverviewView', () => {
+  it('renders Safe-to-Spend, Burn Rate, and Dependent partner with zero obligation', () => {
+    const mockOverview: OverviewData = {
+      month_key: '2026-12',
+      pool_cash_cents: 80_500_000,
+      safe_to_spend_cents: 65_500_000,
+      pool_funded_cents: 85_000_000,
+      pool_target_cents: 85_000_000,
+      spent_cents: 4_500_000,
+      total_budget_cents: 72_500_000,
+      unallocated_cents: 12_500_000,
+      burn_rate: {
+        month_elapsed_pct: 50.0,
+        budget_spent_pct: 6.2,
+        projected_spend_cents: 9_000_000,
+        projected_surplus_cents: 76_000_000,
+        pace_status: 'on_track',
+      },
+      bucket_ratio: {
+        needs_pct: 100.0,
+        wants_pct: 0.0,
+        future_pct: 0.0,
+      },
+      budgets: [],
+      partner_funding: [
+        {
+          user_id: 'u1',
+          display_name: 'Tunde',
+          pool_role: 'contributor',
+          target_cents: 85_000_000,
+          contributed_cents: 85_000_000,
+          shortfall_cents: 0,
+          monthly_allowance_cents: 0,
+        },
+        {
+          user_id: 'u2',
+          display_name: 'Amaka',
+          pool_role: 'dependent',
+          target_cents: 0,
+          contributed_cents: 0,
+          shortfall_cents: 0,
+          monthly_allowance_cents: 10_000_000,
+        },
+      ],
+    };
+
+    render(<OverviewView currency="NGN" overview={mockOverview} />);
+    expect(screen.getByText('₦655,000.00')).toBeInTheDocument();
+    expect(screen.getByText(/on track/i)).toBeInTheDocument();
+    expect(screen.getByText(/Dependent · ₦0 target/i)).toBeInTheDocument();
+  });
+});
