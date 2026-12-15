@@ -1,0 +1,18 @@
+{
+  "name": "TanDem — Family Finance Adventure",
+  "short_name": "TanDem",
+  "description": "Co-op couples & family money mastery, sinking funds, debt bosses, and ventures.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B1017",
+  "theme_color": "#0B1017",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
