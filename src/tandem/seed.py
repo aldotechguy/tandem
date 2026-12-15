@@ -55,3 +55,32 @@ async def seed_space_defaults(
             """,
             (str(uuid.uuid4()), space_id, name, bucket, cap_cents, idx),
         )
+
+
+async def ensure_partner_wallet(
+    db: Database,
+    space_id: str,
+    user_id: str,
+    display_name: str,
+    currency: str,
+) -> dict:
+    """Ensure a partner has a personal wallet account in the space."""
+    existing = await db.fetch_one(
+        "SELECT * FROM accounts WHERE space_id = ? AND owner_uid = ? AND is_shared = 0",
+        (space_id, user_id),
+    )
+    if existing is not None:
+        return existing
+    acct_id = str(uuid.uuid4())
+    now = datetime.now(UTC).isoformat()
+    await db.execute(
+        """
+        INSERT INTO accounts (
+            id, space_id, name, type, currency, owner_uid, is_shared, balance_cents, updated_at
+        ) VALUES (?, ?, ?, 'wallet', ?, ?, 0, 0, ?)
+        """,
+        (acct_id, space_id, f"{display_name}'s Wallet ({currency})", currency, user_id, now),
+    )
+    created = await db.fetch_one("SELECT * FROM accounts WHERE id = ?", (acct_id,))
+    assert created is not None
+    return created
