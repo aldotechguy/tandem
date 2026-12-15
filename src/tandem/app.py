@@ -4,13 +4,23 @@ import io
 import json
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, Field
-
+from tandem.asgi_app import (
+    APIError,
+    ASGIApp,
+    RequestContext,
+    ResponsePayload,
+    csv_response,
+    json_response,
+    optional_str,
+    require_bool,
+    require_enum,
+    require_float,
+    require_int,
+    require_month_key,
+    require_str,
+    require_str_list,
+)
 from tandem.auth import AuthenticatedIdentity, resolve_identity
 from tandem.db import Database
 from tandem.domain.cashflow import (
@@ -41,143 +51,16 @@ from tandem.domain.ventures import (
 )
 from tandem.seed import seed_space_defaults
 
-
-class CreateSpaceRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=80)
-    currency: str = Field(default="NGN")
-    monthly_pool_target_cents: int = Field(ge=0, le=10_000_000_000_00)
-    pool_role: Literal["contributor", "dependent"] = "contributor"
-    monthly_contribution_target_cents: int = Field(default=0, ge=0, le=10_000_000_000_00)
-    monthly_allowance_cents: int = Field(default=0, ge=0, le=10_000_000_000_00)
-
-
-class JoinSpaceRequest(BaseModel):
-    invite_code: str = Field(min_length=4, max_length=20)
-    pool_role: Literal["contributor", "dependent"] = "dependent"
-    monthly_contribution_target_cents: int = Field(default=0, ge=0, le=10_000_000_000_00)
-    monthly_allowance_cents: int = Field(default=0, ge=0, le=10_000_000_000_00)
-
-
-class CreateBudgetRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=60)
-    bucket: Literal["needs", "wants", "future"]
-    monthly_cap_cents: int = Field(ge=0, le=10_000_000_000_00)
-    is_allowance: bool = False
-
-
-class CreateAccountRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=60)
-    type: str = Field(default="checking", max_length=30)
-    currency: str = Field(default="NGN")
-    is_shared: bool = True
-    balance_cents: int = Field(default=0, ge=0, le=10_000_000_000_00)
-
-
-class CreateTransactionRequest(BaseModel):
-    type: Literal[
-        "expense",
-        "pool_deposit",
-        "transfer",
-        "debt_payment",
-        "goal_contribution",
-        "venture_capital",
-        "venture_return",
-    ]
-    amount_cents: int = Field(gt=0, le=10_000_000_000_00)
-    currency: str = Field(default="NGN")
-    title: str = Field(min_length=1, max_length=120)
-    category_id: str | None = None
-    account_id: str | None = None
-    paid_out_of_pocket: bool = False
-    month_key: str = Field(pattern=r"^\d{4}-\d{2}$")
-    occurred_at: str | None = None
-    notes: str = Field(default="", max_length=500)
-
-
-class CreateBillRequest(BaseModel):
-    title: str = Field(min_length=1, max_length=80)
-    amount_cents: int = Field(gt=0, le=10_000_000_000_00)
-    due_day: int = Field(ge=1, le=31)
-    category_id: str | None = None
-    autopay: bool = False
-    account_id: str | None = None
-
-
-class PayBillRequest(BaseModel):
-    month_key: str = Field(pattern=r"^\d{4}-\d{2}$")
-
-
-class CreateGoalRequest(BaseModel):
-    title: str = Field(min_length=1, max_length=80)
-    target_cents: int = Field(gt=0, le=10_000_000_000_00)
-    monthly_target_cents: int = Field(default=0, ge=0, le=10_000_000_000_00)
-    target_date: str | None = None
-
-
-class ContributeGoalRequest(BaseModel):
-    amount_cents: int = Field(gt=0, le=10_000_000_000_00)
-    account_id: str | None = None
-    month_key: str = Field(pattern=r"^\d{4}-\d{2}$")
-
-
-class CreateDebtRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=80)
-    lender: str = Field(default="", max_length=80)
-    debt_type: str = Field(default="personal", max_length=30)
-    starting_balance_cents: int = Field(gt=0, le=10_000_000_000_00)
-    current_balance_cents: int = Field(ge=0, le=10_000_000_000_00)
-    apr_percent: float = Field(default=0.0, ge=0.0, le=200.0)
-    minimum_payment_cents: int = Field(ge=0, le=10_000_000_000_00)
-    due_day: int = Field(default=1, ge=1, le=31)
-    owner_type: Literal["shared", "partner_a", "partner_b"] = "shared"
-
-
-class PayDebtRequest(BaseModel):
-    amount_cents: int = Field(gt=0, le=10_000_000_000_00)
-    account_id: str | None = None
-    month_key: str = Field(pattern=r"^\d{4}-\d{2}$")
-
-
-class CreateVentureRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=80)
-    venture_type: str = Field(min_length=1, max_length=50)
-    currency: str = Field(default="NGN")
-    start_date: str = Field(min_length=4, max_length=20)
-    target_exit_date: str | None = None
-    notes: str = Field(default="", max_length=500)
-
-
-class VentureCashRequest(BaseModel):
-    amount_cents: int = Field(gt=0, le=10_000_000_000_00)
-    account_id: str | None = None
-    month_key: str = Field(pattern=r"^\d{4}-\d{2}$")
-    sweep_target: Literal["pool", "savings", "reinvest"] = "pool"
-
-
-class VentureValuationRequest(BaseModel):
-    current_valuation_cents: int = Field(ge=0, le=10_000_000_000_00)
-
-
-class CreateChallengeRequest(BaseModel):
-    title: str = Field(min_length=1, max_length=100)
-    description: str = Field(default="", max_length=300)
-    rule_type: str = Field(min_length=1, max_length=40)
-    target_value: float = Field(ge=0)
-    xp_reward: int = Field(default=50, ge=10, le=500)
-    month_key: str = Field(pattern=r"^\d{4}-\d{2}$")
-
-
-class CreateKudosRequest(BaseModel):
-    message: str = Field(min_length=1, max_length=240)
-    context_label: str = Field(default="", max_length=80)
-    to_uid: str | None = None
-
-
-class SaveCloseoutRequest(BaseModel):
-    month_key: str = Field(pattern=r"^\d{4}-\d{2}$")
-    completed_steps: list[str]
-    surplus_cents: int = Field(default=0)
-    surplus_allocation_note: str = Field(default="", max_length=300)
+MAX_CENTS = 10_000_000_000_00
+TX_TYPES = {
+    "expense",
+    "pool_deposit",
+    "transfer",
+    "debt_payment",
+    "goal_contribution",
+    "venture_capital",
+    "venture_return",
+}
 
 
 def _now_iso() -> str:
@@ -203,7 +86,7 @@ async def _get_or_create_user(db: Database, identity: AuthenticatedIdentity) -> 
 async def _space_bundle(db: Database, space_id: str) -> dict:
     space = await db.fetch_one("SELECT * FROM spaces WHERE id = ?", (space_id,))
     if space is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Space not found")
+        raise APIError(404, "Space not found")
     members = await db.fetch_all(
         "SELECT * FROM members WHERE space_id = ? ORDER BY joined_at ASC",
         (space_id,),
@@ -217,194 +100,28 @@ def create_app(
     environment: str = "production",
     access_aud: str = "",
     access_team_domain: str = "",
-) -> FastAPI:
-    app = FastAPI(title="TanDem Mission Control API", version="0.1.0")
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+) -> ASGIApp:
+    app = ASGIApp()
 
-    async def current_user(request: Request) -> dict:
+    async def current_user(req: RequestContext) -> dict:
         identity = resolve_identity(
-            request,
+            req,
             environment=environment,
             access_aud=access_aud,
             access_team_domain=access_team_domain,
         )
         return await _get_or_create_user(db, identity)
 
-    CurrentUser = Annotated[dict, Depends(current_user)]
-
-    @app.get("/api/health")
-    async def health() -> dict[str, str]:
-        return {"status": "ok", "service": "tandem-mission-control"}
-
-    @app.get("/api/me")
-    async def get_me(user: CurrentUser) -> dict:
-        return user
-
-    @app.post("/api/spaces", status_code=status.HTTP_201_CREATED)
-    async def create_space(
-        payload: CreateSpaceRequest,
-        user: CurrentUser,
-    ) -> dict:
-        try:
-            currency = validate_currency(payload.currency)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-        now = _now_iso()
-        space_id = str(uuid.uuid4())
-        invite_code = generate_invite_code()
-        expires_at = default_invite_expiry()
-
-        await db.execute(
-            """
-            INSERT INTO spaces (
-                id, name, currency, fx_rates_json, monthly_pool_target_cents,
-                invite_code, member_count, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
-            """,
-            (
-                space_id,
-                payload.name.strip(),
-                currency,
-                json.dumps({}),
-                payload.monthly_pool_target_cents,
-                invite_code,
-                now,
-                now,
-            ),
-        )
-        await db.execute(
-            """
-            INSERT INTO invites (code, space_id, space_name, created_by, expires_at)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (invite_code, space_id, payload.name.strip(), user["id"], expires_at),
-        )
-        await db.execute(
-            """
-            INSERT INTO members (
-                space_id, user_id, email, display_name, pool_role,
-                monthly_contribution_target_cents, monthly_allowance_cents,
-                xp_contributed, joined_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
-            """,
-            (
-                space_id,
-                user["id"],
-                user["email"],
-                user["display_name"],
-                payload.pool_role,
-                payload.monthly_contribution_target_cents,
-                payload.monthly_allowance_cents,
-                now,
-            ),
-        )
-        await db.execute(
-            "UPDATE users SET active_space_id = ? WHERE id = ?",
-            (space_id, user["id"]),
-        )
-        await seed_space_defaults(db, space_id, currency)
-        return await _space_bundle(db, space_id)
-
-    @app.post("/api/spaces/join")
-    async def join_space(
-        payload: JoinSpaceRequest,
-        user: CurrentUser,
-    ) -> dict:
-        try:
-            code = normalize_invite_code(payload.invite_code)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-
-        invite = await db.fetch_one("SELECT * FROM invites WHERE code = ?", (code,))
-        if invite is None:
-            raise HTTPException(status_code=404, detail="Invite code not found")
-        if is_invite_expired(invite["expires_at"]):
-            raise HTTPException(status_code=410, detail="Invite code has expired")
-
-        space_id = invite["space_id"]
-        existing = await db.fetch_one(
-            "SELECT * FROM members WHERE space_id = ? AND user_id = ?",
-            (space_id, user["id"]),
-        )
-        if existing is not None:
-            return await _space_bundle(db, space_id)
-
-        space = await db.fetch_one("SELECT * FROM spaces WHERE id = ?", (space_id,))
-        if space is None:
-            raise HTTPException(status_code=404, detail="Space not found")
-        if space["member_count"] >= 2:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="This TanDem space already has 2 partners",
-            )
-
-        now = _now_iso()
-        await db.execute(
-            """
-            INSERT INTO members (
-                space_id, user_id, email, display_name, pool_role,
-                monthly_contribution_target_cents, monthly_allowance_cents,
-                xp_contributed, joined_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
-            """,
-            (
-                space_id,
-                user["id"],
-                user["email"],
-                user["display_name"],
-                payload.pool_role,
-                payload.monthly_contribution_target_cents,
-                payload.monthly_allowance_cents,
-                now,
-            ),
-        )
-        await db.execute(
-            "UPDATE spaces SET member_count = member_count + 1, updated_at = ? WHERE id = ?",
-            (now, space_id),
-        )
-        await db.execute(
-            "UPDATE users SET active_space_id = ? WHERE id = ?",
-            (space_id, user["id"]),
-        )
-        return await _space_bundle(db, space_id)
-
-    @app.get("/api/spaces/current")
-    async def get_current_space(user: CurrentUser) -> dict:
-        space_id = user.get("active_space_id")
-        if not space_id:
-            raise HTTPException(status_code=404, detail="No active space")
-        return await _space_bundle(db, space_id)
-
-    @app.get("/api/spaces/{space_id}")
-    async def get_space(space_id: str, user: CurrentUser) -> dict:
-        member = await db.fetch_one(
-            "SELECT * FROM members WHERE space_id = ? AND user_id = ?",
-            (space_id, user["id"]),
-        )
-        if member is None:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Not a member of this TanDem space",
-            )
-        return await _space_bundle(db, space_id)
-
     async def _require_active_space_id(user: dict) -> str:
         space_id = user.get("active_space_id")
         if not space_id:
-            raise HTTPException(status_code=404, detail="No active space")
+            raise APIError(404, "No active space")
         member = await db.fetch_one(
             "SELECT * FROM members WHERE space_id = ? AND user_id = ?",
             (space_id, user["id"]),
         )
         if member is None:
-            raise HTTPException(status_code=403, detail="Not a member of this space")
+            raise APIError(403, "Not a member of this space")
         return space_id
 
     async def _award_xp_and_streak(space_id: str, user_id: str, action_type: str) -> int:
@@ -433,19 +150,200 @@ def create_app(
         )
         return xp
 
-    @app.get("/api/accounts")
-    async def list_accounts(user: CurrentUser) -> dict:
+    # --- Health & Identity ---
+    async def health(_req: RequestContext) -> ResponsePayload:
+        return json_response({"status": "ok", "service": "tandem-mission-control"})
+
+    async def get_me(req: RequestContext) -> ResponsePayload:
+        return json_response(await current_user(req))
+
+    # --- Spaces & Pairing ---
+    async def create_space(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        data = req.json()
+        name = require_str(data, "name", min_len=1, max_len=80).strip()
+        if not name:
+            raise APIError(422, "name cannot be empty")
+        raw_currency = require_str(data, "currency", default="NGN", min_len=3, max_len=5)
+        try:
+            currency = validate_currency(raw_currency)
+        except ValueError as exc:
+            raise APIError(422, str(exc)) from exc
+
+        monthly_pool_target_cents = require_int(
+            data, "monthly_pool_target_cents", min_val=0, max_val=MAX_CENTS
+        )
+        pool_role = require_enum(
+            data, "pool_role", {"contributor", "dependent"}, default="contributor"
+        )
+        monthly_contribution_target_cents = require_int(
+            data, "monthly_contribution_target_cents", default=0, min_val=0, max_val=MAX_CENTS
+        )
+        monthly_allowance_cents = require_int(
+            data, "monthly_allowance_cents", default=0, min_val=0, max_val=MAX_CENTS
+        )
+
+        now = _now_iso()
+        space_id = str(uuid.uuid4())
+        invite_code = generate_invite_code()
+        expires_at = default_invite_expiry()
+
+        await db.execute(
+            """
+            INSERT INTO spaces (
+                id, name, currency, fx_rates_json, monthly_pool_target_cents,
+                invite_code, member_count, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)
+            """,
+            (
+                space_id,
+                name,
+                currency,
+                json.dumps({}),
+                monthly_pool_target_cents,
+                invite_code,
+                now,
+                now,
+            ),
+        )
+        await db.execute(
+            "INSERT INTO invites (code, space_id, space_name, created_by, expires_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (invite_code, space_id, name, user["id"], expires_at),
+        )
+        await db.execute(
+            """
+            INSERT INTO members (
+                space_id, user_id, email, display_name, pool_role,
+                monthly_contribution_target_cents, monthly_allowance_cents,
+                xp_contributed, joined_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+            """,
+            (
+                space_id,
+                user["id"],
+                user["email"],
+                user["display_name"],
+                pool_role,
+                monthly_contribution_target_cents,
+                monthly_allowance_cents,
+                now,
+            ),
+        )
+        await db.execute(
+            "UPDATE users SET active_space_id = ? WHERE id = ?",
+            (space_id, user["id"]),
+        )
+        await seed_space_defaults(db, space_id, currency)
+        return json_response(await _space_bundle(db, space_id), status_code=201)
+
+    async def join_space(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        data = req.json()
+        raw_code = require_str(data, "invite_code", min_len=4, max_len=20)
+        pool_role = require_enum(
+            data, "pool_role", {"contributor", "dependent"}, default="dependent"
+        )
+        monthly_contribution_target_cents = require_int(
+            data, "monthly_contribution_target_cents", default=0, min_val=0, max_val=MAX_CENTS
+        )
+        monthly_allowance_cents = require_int(
+            data, "monthly_allowance_cents", default=0, min_val=0, max_val=MAX_CENTS
+        )
+
+        try:
+            code = normalize_invite_code(raw_code)
+        except ValueError as exc:
+            raise APIError(422, str(exc)) from exc
+
+        invite = await db.fetch_one("SELECT * FROM invites WHERE code = ?", (code,))
+        if invite is None:
+            raise APIError(404, "Invite code not found")
+        if is_invite_expired(invite["expires_at"]):
+            raise APIError(410, "Invite code has expired")
+
+        space_id = invite["space_id"]
+        existing = await db.fetch_one(
+            "SELECT * FROM members WHERE space_id = ? AND user_id = ?",
+            (space_id, user["id"]),
+        )
+        if existing is not None:
+            return json_response(await _space_bundle(db, space_id))
+
+        space = await db.fetch_one("SELECT * FROM spaces WHERE id = ?", (space_id,))
+        if space is None:
+            raise APIError(404, "Space not found")
+        if space["member_count"] >= 2:
+            raise APIError(409, "This TanDem space already has 2 partners")
+
+        now = _now_iso()
+        await db.execute(
+            """
+            INSERT INTO members (
+                space_id, user_id, email, display_name, pool_role,
+                monthly_contribution_target_cents, monthly_allowance_cents,
+                xp_contributed, joined_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+            """,
+            (
+                space_id,
+                user["id"],
+                user["email"],
+                user["display_name"],
+                pool_role,
+                monthly_contribution_target_cents,
+                monthly_allowance_cents,
+                now,
+            ),
+        )
+        await db.execute(
+            "UPDATE spaces SET member_count = member_count + 1, updated_at = ? WHERE id = ?",
+            (now, space_id),
+        )
+        await db.execute(
+            "UPDATE users SET active_space_id = ? WHERE id = ?",
+            (space_id, user["id"]),
+        )
+        return json_response(await _space_bundle(db, space_id))
+
+    async def get_current_space(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = user.get("active_space_id")
+        if not space_id:
+            raise APIError(404, "No active space")
+        return json_response(await _space_bundle(db, space_id))
+
+    async def get_space(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = req.params["space_id"]
+        member = await db.fetch_one(
+            "SELECT * FROM members WHERE space_id = ? AND user_id = ?",
+            (space_id, user["id"]),
+        )
+        if member is None:
+            raise APIError(403, "Not a member of this TanDem space")
+        return json_response(await _space_bundle(db, space_id))
+
+    # --- Accounts, Budgets, Transactions, Overview ---
+    async def list_accounts(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
         accounts = await db.fetch_all(
             "SELECT * FROM accounts WHERE space_id = ? ORDER BY is_shared DESC, name ASC",
             (space_id,),
         )
-        return {"accounts": accounts}
+        return json_response({"accounts": accounts})
 
-    @app.post("/api/accounts", status_code=status.HTTP_201_CREATED)
-    async def create_account(payload: CreateAccountRequest, user: CurrentUser) -> dict:
+    async def create_account(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
-        currency = validate_currency(payload.currency)
+        data = req.json()
+        name = require_str(data, "name", min_len=1, max_len=60).strip()
+        acct_type = require_str(data, "type", default="checking", max_len=30)
+        currency = validate_currency(require_str(data, "currency", default="NGN"))
+        is_shared = require_bool(data, "is_shared", default=True)
+        balance_cents = require_int(data, "balance_cents", default=0, min_val=0, max_val=MAX_CENTS)
+
         acct_id = str(uuid.uuid4())
         now = _now_iso()
         await db.execute(
@@ -457,30 +355,36 @@ def create_app(
             (
                 acct_id,
                 space_id,
-                payload.name.strip(),
-                payload.type,
+                name,
+                acct_type,
                 currency,
-                None if payload.is_shared else user["id"],
-                1 if payload.is_shared else 0,
-                payload.balance_cents,
+                None if is_shared else user["id"],
+                1 if is_shared else 0,
+                balance_cents,
                 now,
             ),
         )
         acct = await db.fetch_one("SELECT * FROM accounts WHERE id = ?", (acct_id,))
-        return {"account": acct}
+        return json_response({"account": acct}, status_code=201)
 
-    @app.get("/api/budgets")
-    async def list_budgets(user: CurrentUser) -> dict:
+    async def list_budgets(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
         budgets = await db.fetch_all(
             "SELECT * FROM budgets WHERE space_id = ? AND is_archived = 0 ORDER BY sort_order ASC",
             (space_id,),
         )
-        return {"budgets": budgets}
+        return json_response({"budgets": budgets})
 
-    @app.post("/api/budgets", status_code=status.HTTP_201_CREATED)
-    async def create_budget(payload: CreateBudgetRequest, user: CurrentUser) -> dict:
+    async def create_budget(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
+        data = req.json()
+        name = require_str(data, "name", min_len=1, max_len=60).strip()
+        bucket = require_enum(data, "bucket", {"needs", "wants", "future"})
+        monthly_cap_cents = require_int(data, "monthly_cap_cents", min_val=0, max_val=MAX_CENTS)
+        is_allowance = require_bool(data, "is_allowance", default=False)
+
         budget_id = str(uuid.uuid4())
         await db.execute(
             """
@@ -489,26 +393,18 @@ def create_app(
                 is_allowance, sort_order, is_archived
             ) VALUES (?, ?, ?, ?, ?, ?, 99, 0)
             """,
-            (
-                budget_id,
-                space_id,
-                payload.name.strip(),
-                payload.bucket,
-                payload.monthly_cap_cents,
-                1 if payload.is_allowance else 0,
-            ),
+            (budget_id, space_id, name, bucket, monthly_cap_cents, 1 if is_allowance else 0),
         )
         budget = await db.fetch_one("SELECT * FROM budgets WHERE id = ?", (budget_id,))
-        return {"budget": budget}
+        return json_response({"budget": budget}, status_code=201)
 
-    @app.get("/api/transactions")
-    async def list_transactions(
-        user: CurrentUser,
-        month: str | None = Query(default=None),
-        tx_type: str | None = Query(default=None, alias="type"),
-        q: str | None = Query(default=None),
-    ) -> dict:
+    async def list_transactions(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
+        month = req.query.get("month")
+        tx_type = req.query.get("type")
+        q = req.query.get("q")
+
         clauses = ["space_id = ?"]
         params: list[object] = [space_id]
         if month:
@@ -525,16 +421,25 @@ def create_app(
             "ORDER BY occurred_at DESC, created_at DESC"
         )
         rows = await db.fetch_all(sql, tuple(params))
-        return {"transactions": rows}
+        return json_response({"transactions": rows})
 
-    @app.post("/api/transactions", status_code=status.HTTP_201_CREATED)
-    async def create_transaction(payload: CreateTransactionRequest, user: CurrentUser) -> dict:
+    async def create_transaction(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
-        currency = validate_currency(payload.currency)
+        data = req.json()
+        tx_type = require_enum(data, "type", TX_TYPES)
+        amount_cents = require_int(data, "amount_cents", gt_val=0, max_val=MAX_CENTS)
+        currency = validate_currency(require_str(data, "currency", default="NGN"))
+        title = require_str(data, "title", min_len=1, max_len=120).strip()
+        category_id = optional_str(data, "category_id")
+        account_id = optional_str(data, "account_id")
+        paid_out_of_pocket = require_bool(data, "paid_out_of_pocket", default=False)
+        month_key = require_month_key(data, "month_key")
+        occurred_at = optional_str(data, "occurred_at") or _now_iso()
+        notes = require_str(data, "notes", default="", max_len=500)
+
         tx_id = str(uuid.uuid4())
         now = _now_iso()
-        occurred_at = payload.occurred_at or now
-
         await db.execute(
             """
             INSERT INTO transactions (
@@ -545,43 +450,35 @@ def create_app(
             (
                 tx_id,
                 space_id,
-                payload.type,
-                payload.amount_cents,
+                tx_type,
+                amount_cents,
                 currency,
-                payload.title.strip(),
-                payload.category_id,
+                title,
+                category_id,
                 user["id"],
-                payload.account_id,
-                1 if payload.paid_out_of_pocket else 0,
-                payload.month_key,
+                account_id,
+                1 if paid_out_of_pocket else 0,
+                month_key,
                 occurred_at,
-                payload.notes,
+                notes,
                 now,
             ),
         )
-
-        if payload.account_id and not payload.paid_out_of_pocket:
-            delta = (
-                payload.amount_cents
-                if payload.type in {"pool_deposit", "venture_return"}
-                else -payload.amount_cents
-            )
+        if account_id and not paid_out_of_pocket:
+            delta = amount_cents if tx_type in {"pool_deposit", "venture_return"} else -amount_cents
             await db.execute(
                 "UPDATE accounts SET balance_cents = balance_cents + ?, updated_at = ? "
                 "WHERE id = ? AND space_id = ?",
-                (delta, now, payload.account_id, space_id),
+                (delta, now, account_id, space_id),
             )
-
-        await _award_xp_and_streak(space_id, user["id"], payload.type)
+        await _award_xp_and_streak(space_id, user["id"], tx_type)
         tx = await db.fetch_one("SELECT * FROM transactions WHERE id = ?", (tx_id,))
-        return {"transaction": tx}
+        return json_response({"transaction": tx}, status_code=201)
 
-    @app.get("/api/transactions/export.csv")
-    async def export_transactions_csv(
-        user: CurrentUser,
-        month: str | None = Query(default=None),
-    ) -> PlainTextResponse:
+    async def export_transactions_csv(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
+        month = req.query.get("month")
         if month:
             rows = await db.fetch_all(
                 "SELECT * FROM transactions WHERE space_id = ? AND month_key = ? "
@@ -601,25 +498,14 @@ def create_app(
         ])
         for r in rows:
             writer.writerow([
-                r["id"],
-                r["month_key"],
-                r["occurred_at"],
-                r["type"],
-                r["title"],
-                r["amount_cents"],
-                r["currency"],
+                r["id"], r["month_key"], r["occurred_at"], r["type"],
+                r["title"], r["amount_cents"], r["currency"],
             ])
-        return PlainTextResponse(
-            buf.getvalue(),
-            media_type="text/csv; charset=utf-8",
-            headers={"Content-Disposition": f'attachment; filename="tandem-{month or "all"}.csv"'},
-        )
+        return csv_response(buf.getvalue(), f'tandem-{month or "all"}.csv')
 
-    @app.get("/api/overview")
-    async def get_overview(
-        user: CurrentUser,
-        month: str = Query(default_factory=lambda: datetime.now(UTC).strftime("%Y-%m")),
-    ) -> dict:
+    async def get_overview(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        month = req.query.get("month") or datetime.now(UTC).strftime("%Y-%m")
         space_id = await _require_active_space_id(user)
         bundle = await _space_bundle(db, space_id)
         space = bundle["space"]
@@ -709,9 +595,7 @@ def create_app(
         for m in members:
             contributed = funded_by_uid.get(m["user_id"], 0)
             target = m["monthly_contribution_target_cents"]
-            shortfall = (
-                0 if m["pool_role"] == "dependent" else max(0, target - contributed)
-            )
+            shortfall = 0 if m["pool_role"] == "dependent" else max(0, target - contributed)
             partner_funding.append({
                 "user_id": m["user_id"],
                 "display_name": m["display_name"],
@@ -722,7 +606,7 @@ def create_app(
                 "monthly_allowance_cents": m["monthly_allowance_cents"],
             })
 
-        return {
+        return json_response({
             "month_key": month,
             "pool_cash_cents": pool_cash_cents,
             "safe_to_spend_cents": safe_to_spend_cents,
@@ -735,21 +619,29 @@ def create_app(
             "bucket_ratio": bucket_ratio,
             "budgets": budget_items,
             "partner_funding": partner_funding,
-        }
+        })
 
-    # --- Sprint 3: Recurring Bills ---
-    @app.get("/api/bills")
-    async def list_bills(user: CurrentUser) -> dict:
+    # --- Bills ---
+    async def list_bills(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
         bills = await db.fetch_all(
             "SELECT * FROM bills WHERE space_id = ? ORDER BY due_day ASC",
             (space_id,),
         )
-        return {"bills": bills}
+        return json_response({"bills": bills})
 
-    @app.post("/api/bills", status_code=status.HTTP_201_CREATED)
-    async def create_bill(payload: CreateBillRequest, user: CurrentUser) -> dict:
+    async def create_bill(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
+        data = req.json()
+        title = require_str(data, "title", min_len=1, max_len=80).strip()
+        amount_cents = require_int(data, "amount_cents", gt_val=0, max_val=MAX_CENTS)
+        due_day = require_int(data, "due_day", min_val=1, max_val=31)
+        category_id = optional_str(data, "category_id")
+        autopay = require_bool(data, "autopay", default=False)
+        account_id = optional_str(data, "account_id")
+
         bill_id = str(uuid.uuid4())
         await db.execute(
             """
@@ -758,33 +650,29 @@ def create_app(
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                bill_id,
-                space_id,
-                payload.title.strip(),
-                payload.amount_cents,
-                payload.due_day,
-                payload.category_id,
-                1 if payload.autopay else 0,
-                payload.account_id,
+                bill_id, space_id, title, amount_cents, due_day,
+                category_id, 1 if autopay else 0, account_id,
             ),
         )
         bill = await db.fetch_one("SELECT * FROM bills WHERE id = ?", (bill_id,))
-        return {"bill": bill}
+        return json_response({"bill": bill}, status_code=201)
 
-    @app.post("/api/bills/{bill_id}/pay")
-    async def pay_bill(bill_id: str, payload: PayBillRequest, user: CurrentUser) -> dict:
+    async def pay_bill(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
+        bill_id = req.params["bill_id"]
+        month_key = require_month_key(req.json(), "month_key")
         bill = await db.fetch_one(
             "SELECT * FROM bills WHERE id = ? AND space_id = ?",
             (bill_id, space_id),
         )
         if bill is None:
-            raise HTTPException(status_code=404, detail="Bill not found")
+            raise APIError(404, "Bill not found")
 
         now = _now_iso()
         await db.execute(
             "UPDATE bills SET last_paid_month_key = ? WHERE id = ?",
-            (payload.month_key, bill_id),
+            (month_key, bill_id),
         )
         space = await db.fetch_one("SELECT currency FROM spaces WHERE id = ?", (space_id,))
         currency = space["currency"] if space else "NGN"
@@ -796,17 +684,8 @@ def create_app(
             ) VALUES (?, ?, 'expense', ?, ?, ?, ?, ?, ?, 0, ?, ?, 'Recurring bill payment', ?)
             """,
             (
-                str(uuid.uuid4()),
-                space_id,
-                bill["amount_cents"],
-                currency,
-                bill["title"],
-                bill.get("category_id"),
-                user["id"],
-                bill.get("account_id"),
-                payload.month_key,
-                now,
-                now,
+                str(uuid.uuid4()), space_id, bill["amount_cents"], currency, bill["title"],
+                bill.get("category_id"), user["id"], bill.get("account_id"), month_key, now, now,
             ),
         )
         if bill.get("account_id"):
@@ -815,22 +694,31 @@ def create_app(
                 "WHERE id = ? AND space_id = ?",
                 (bill["amount_cents"], now, bill["account_id"], space_id),
             )
+        await _award_xp_and_streak(space_id, user["id"], "bill_paid")
         updated = await db.fetch_one("SELECT * FROM bills WHERE id = ?", (bill_id,))
-        return {"bill": updated}
+        return json_response({"bill": updated})
 
-    # --- Sprint 3: Savings Goals & Annual Sinking Funds ---
-    @app.get("/api/goals")
-    async def list_goals(user: CurrentUser) -> dict:
+    # --- Goals ---
+    async def list_goals(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
         goals = await db.fetch_all(
             "SELECT * FROM goals WHERE space_id = ? ORDER BY title ASC",
             (space_id,),
         )
-        return {"goals": goals}
+        return json_response({"goals": goals})
 
-    @app.post("/api/goals", status_code=status.HTTP_201_CREATED)
-    async def create_goal(payload: CreateGoalRequest, user: CurrentUser) -> dict:
+    async def create_goal(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
+        data = req.json()
+        title = require_str(data, "title", min_len=1, max_len=80).strip()
+        target_cents = require_int(data, "target_cents", gt_val=0, max_val=MAX_CENTS)
+        monthly_target_cents = require_int(
+            data, "monthly_target_cents", default=0, min_val=0, max_val=MAX_CENTS
+        )
+        target_date = optional_str(data, "target_date")
+
         goal_id = str(uuid.uuid4())
         await db.execute(
             """
@@ -839,32 +727,29 @@ def create_app(
                 target_date, monthly_target_cents, status
             ) VALUES (?, ?, ?, ?, 0, ?, ?, 'active')
             """,
-            (
-                goal_id,
-                space_id,
-                payload.title.strip(),
-                payload.target_cents,
-                payload.target_date,
-                payload.monthly_target_cents,
-            ),
+            (goal_id, space_id, title, target_cents, target_date, monthly_target_cents),
         )
         goal = await db.fetch_one("SELECT * FROM goals WHERE id = ?", (goal_id,))
-        return {"goal": goal}
+        return json_response({"goal": goal}, status_code=201)
 
-    @app.post("/api/goals/{goal_id}/contribute")
-    async def contribute_goal(
-        goal_id: str, payload: ContributeGoalRequest, user: CurrentUser
-    ) -> dict:
+    async def contribute_goal(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
+        goal_id = req.params["goal_id"]
+        data = req.json()
+        amount_cents = require_int(data, "amount_cents", gt_val=0, max_val=MAX_CENTS)
+        account_id = optional_str(data, "account_id")
+        month_key = require_month_key(data, "month_key")
+
         goal = await db.fetch_one(
             "SELECT * FROM goals WHERE id = ? AND space_id = ?",
             (goal_id, space_id),
         )
         if goal is None:
-            raise HTTPException(status_code=404, detail="Goal not found")
+            raise APIError(404, "Goal not found")
 
         now = _now_iso()
-        new_amount = goal["current_cents"] + payload.amount_cents
+        new_amount = goal["current_cents"] + amount_cents
         new_status = "completed" if new_amount >= goal["target_cents"] else "active"
         await db.execute(
             "UPDATE goals SET current_cents = ?, status = ? WHERE id = ?",
@@ -880,41 +765,53 @@ def create_app(
             ) VALUES (?, ?, 'goal_contribution', ?, ?, ?, ?, ?, ?, 0, ?, ?, '', ?)
             """,
             (
-                str(uuid.uuid4()),
-                space_id,
-                payload.amount_cents,
+                str(uuid.uuid4()), space_id, amount_cents,
                 space["currency"] if space else "NGN",
-                f"Goal: {goal['title']}",
-                user["id"],
-                payload.account_id,
-                goal_id,
-                payload.month_key,
-                now,
-                now,
+                f"Goal: {goal['title']}", user["id"], account_id, goal_id, month_key, now, now,
             ),
         )
-        if payload.account_id:
+        if account_id:
             await db.execute(
                 "UPDATE accounts SET balance_cents = balance_cents - ?, updated_at = ? "
                 "WHERE id = ? AND space_id = ?",
-                (payload.amount_cents, now, payload.account_id, space_id),
+                (amount_cents, now, account_id, space_id),
             )
+        await _award_xp_and_streak(space_id, user["id"], "goal_contribution")
         updated = await db.fetch_one("SELECT * FROM goals WHERE id = ?", (goal_id,))
-        return {"goal": updated}
+        return json_response({"goal": updated})
 
-    # --- Sprint 3: Outstanding Debts & Payoff Strategist ---
-    @app.get("/api/debts")
-    async def list_debts(user: CurrentUser) -> dict:
+    # --- Debts & Payoff Simulator ---
+    async def list_debts(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
         debts = await db.fetch_all(
             "SELECT * FROM debts WHERE space_id = ? ORDER BY apr_percent DESC",
             (space_id,),
         )
-        return {"debts": debts}
+        return json_response({"debts": debts})
 
-    @app.post("/api/debts", status_code=status.HTTP_201_CREATED)
-    async def create_debt(payload: CreateDebtRequest, user: CurrentUser) -> dict:
+    async def create_debt(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
+        data = req.json()
+        name = require_str(data, "name", min_len=1, max_len=80).strip()
+        lender = require_str(data, "lender", default="", max_len=80).strip()
+        debt_type = require_str(data, "debt_type", default="personal", max_len=30)
+        starting_balance_cents = require_int(
+            data, "starting_balance_cents", gt_val=0, max_val=MAX_CENTS
+        )
+        current_balance_cents = require_int(
+            data, "current_balance_cents", min_val=0, max_val=MAX_CENTS
+        )
+        apr_percent = require_float(data, "apr_percent", default=0.0, min_val=0.0, max_val=200.0)
+        minimum_payment_cents = require_int(
+            data, "minimum_payment_cents", min_val=0, max_val=MAX_CENTS
+        )
+        due_day = require_int(data, "due_day", default=1, min_val=1, max_val=31)
+        owner_type = require_enum(
+            data, "owner_type", {"shared", "partner_a", "partner_b"}, default="shared"
+        )
+
         debt_id = str(uuid.uuid4())
         now = _now_iso()
         await db.execute(
@@ -926,39 +823,36 @@ def create_app(
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                debt_id,
-                space_id,
-                payload.name.strip(),
-                payload.lender.strip(),
-                payload.debt_type,
-                payload.starting_balance_cents,
-                payload.current_balance_cents,
-                payload.apr_percent,
-                payload.minimum_payment_cents,
-                payload.due_day,
-                payload.owner_type,
-                now,
+                debt_id, space_id, name, lender, debt_type, starting_balance_cents,
+                current_balance_cents, apr_percent, minimum_payment_cents,
+                due_day, owner_type, now,
             ),
         )
         debt = await db.fetch_one("SELECT * FROM debts WHERE id = ?", (debt_id,))
-        return {"debt": debt}
+        return json_response({"debt": debt}, status_code=201)
 
-    @app.post("/api/debts/{debt_id}/pay")
-    async def pay_debt(debt_id: str, payload: PayDebtRequest, user: CurrentUser) -> dict:
+    async def pay_debt(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
+        debt_id = req.params["debt_id"]
+        data = req.json()
+        amount_cents = require_int(data, "amount_cents", gt_val=0, max_val=MAX_CENTS)
+        account_id = optional_str(data, "account_id")
+        month_key = require_month_key(data, "month_key")
+
         debt = await db.fetch_one(
             "SELECT * FROM debts WHERE id = ? AND space_id = ?",
             (debt_id, space_id),
         )
         if debt is None:
-            raise HTTPException(status_code=404, detail="Debt not found")
+            raise APIError(404, "Debt not found")
 
         now = _now_iso()
-        new_bal = max(0, debt["current_balance_cents"] - payload.amount_cents)
+        new_bal = max(0, debt["current_balance_cents"] - amount_cents)
         await db.execute(
             "UPDATE debts SET current_balance_cents = ?, last_paid_month_key = ?, "
             "updated_at = ? WHERE id = ?",
-            (new_bal, payload.month_key, now, debt_id),
+            (new_bal, month_key, now, debt_id),
         )
         space = await db.fetch_one("SELECT currency FROM spaces WHERE id = ?", (space_id,))
         await db.execute(
@@ -970,35 +864,29 @@ def create_app(
             ) VALUES (?, ?, 'debt_payment', ?, ?, ?, ?, ?, ?, 0, ?, ?, '', ?)
             """,
             (
-                str(uuid.uuid4()),
-                space_id,
-                payload.amount_cents,
+                str(uuid.uuid4()), space_id, amount_cents,
                 space["currency"] if space else "NGN",
-                f"Debt Payment: {debt['name']}",
-                user["id"],
-                payload.account_id,
-                debt_id,
-                payload.month_key,
-                now,
-                now,
+                f"Debt Payment: {debt['name']}", user["id"], account_id, debt_id,
+                month_key, now, now,
             ),
         )
-        if payload.account_id:
+        if account_id:
             await db.execute(
                 "UPDATE accounts SET balance_cents = balance_cents - ?, updated_at = ? "
                 "WHERE id = ? AND space_id = ?",
-                (payload.amount_cents, now, payload.account_id, space_id),
+                (amount_cents, now, account_id, space_id),
             )
+        await _award_xp_and_streak(space_id, user["id"], "debt_payment")
         updated = await db.fetch_one("SELECT * FROM debts WHERE id = ?", (debt_id,))
-        return {"debt": updated}
+        return json_response({"debt": updated})
 
-    @app.get("/api/debts/simulate")
-    async def simulate_debts(
-        user: CurrentUser,
-        strategy: Literal["avalanche", "snowball"] = Query(default="avalanche"),
-        extra_cents: int = Query(default=0, ge=0),
-    ) -> dict:
+    async def simulate_debts(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
+        strategy = req.query.get("strategy", "avalanche")
+        if strategy not in {"avalanche", "snowball"}:
+            raise APIError(422, "strategy must be avalanche or snowball")
+        extra_cents = int(req.query.get("extra_cents", "0") or 0)
         rows = await db.fetch_all("SELECT * FROM debts WHERE space_id = ?", (space_id,))
         inputs = [
             DebtInput(
@@ -1010,19 +898,20 @@ def create_app(
             )
             for r in rows
         ]
-        return simulate_payoff(inputs, extra_monthly_cents=extra_cents, strategy=strategy)
+        strat = "snowball" if strategy == "snowball" else "avalanche"
+        return json_response(
+            simulate_payoff(inputs, extra_monthly_cents=extra_cents, strategy=strat)
+        )
 
-    # --- Sprint 3: Ventures & Investment Returns ---
+    # --- Ventures ---
     def _enrich_venture(v: dict) -> dict:
         metrics = compute_venture_metrics(
-            v["invested_cents"],
-            v["realized_return_cents"],
-            v["current_valuation_cents"],
+            v["invested_cents"], v["realized_return_cents"], v["current_valuation_cents"]
         )
         return {**v, "metrics": metrics}
 
-    @app.get("/api/ventures")
-    async def list_ventures(user: CurrentUser) -> dict:
+    async def list_ventures(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
         space = await db.fetch_one("SELECT * FROM spaces WHERE id = ?", (space_id,))
         assert space is not None
@@ -1042,16 +931,21 @@ def create_app(
             for r in rows
         ]
         portfolio = compute_portfolio_summary(
-            snapshots,
-            base_currency=space["currency"],
-            fx_rates_to_base=fx,
+            snapshots, base_currency=space["currency"], fx_rates_to_base=fx
         )
-        return {"ventures": enriched, "portfolio": portfolio}
+        return json_response({"ventures": enriched, "portfolio": portfolio})
 
-    @app.post("/api/ventures", status_code=status.HTTP_201_CREATED)
-    async def create_venture(payload: CreateVentureRequest, user: CurrentUser) -> dict:
+    async def create_venture(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
-        currency = validate_currency(payload.currency)
+        data = req.json()
+        name = require_str(data, "name", min_len=1, max_len=80).strip()
+        venture_type = require_str(data, "venture_type", min_len=1, max_len=50).strip()
+        currency = validate_currency(require_str(data, "currency", default="NGN"))
+        start_date = require_str(data, "start_date", min_len=4, max_len=20)
+        target_exit_date = optional_str(data, "target_exit_date")
+        notes = require_str(data, "notes", default="", max_len=500)
+
         v_id = str(uuid.uuid4())
         now = _now_iso()
         await db.execute(
@@ -1063,38 +957,35 @@ def create_app(
             ) VALUES (?, ?, ?, ?, ?, 'active', 0, 0, 0, ?, ?, ?, ?)
             """,
             (
-                v_id,
-                space_id,
-                payload.name.strip(),
-                payload.venture_type.strip(),
-                currency,
-                payload.start_date,
-                payload.target_exit_date,
-                payload.notes,
-                now,
+                v_id, space_id, name, venture_type, currency,
+                start_date, target_exit_date, notes, now,
             ),
         )
         v = await db.fetch_one("SELECT * FROM ventures WHERE id = ?", (v_id,))
         assert v is not None
-        return {"venture": _enrich_venture(v)}
+        return json_response({"venture": _enrich_venture(v)}, status_code=201)
 
-    @app.post("/api/ventures/{venture_id}/capital")
-    async def deploy_venture_capital(
-        venture_id: str, payload: VentureCashRequest, user: CurrentUser
-    ) -> dict:
+    async def deploy_venture_capital(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
+        venture_id = req.params["venture_id"]
+        data = req.json()
+        amount_cents = require_int(data, "amount_cents", gt_val=0, max_val=MAX_CENTS)
+        account_id = optional_str(data, "account_id")
+        month_key = require_month_key(data, "month_key")
+
         v = await db.fetch_one(
             "SELECT * FROM ventures WHERE id = ? AND space_id = ?",
             (venture_id, space_id),
         )
         if v is None:
-            raise HTTPException(status_code=404, detail="Venture not found")
+            raise APIError(404, "Venture not found")
 
         now = _now_iso()
         await db.execute(
             "UPDATE ventures SET invested_cents = invested_cents + ?, "
             "current_valuation_cents = current_valuation_cents + ?, updated_at = ? WHERE id = ?",
-            (payload.amount_cents, payload.amount_cents, now, venture_id),
+            (amount_cents, amount_cents, now, venture_id),
         )
         await db.execute(
             """
@@ -1105,46 +996,45 @@ def create_app(
             ) VALUES (?, ?, 'venture_capital', ?, ?, ?, ?, ?, ?, 0, ?, ?, '', ?)
             """,
             (
-                str(uuid.uuid4()),
-                space_id,
-                payload.amount_cents,
-                v["currency"],
-                f"Capital: {v['name']}",
-                user["id"],
-                payload.account_id,
-                venture_id,
-                payload.month_key,
-                now,
-                now,
+                str(uuid.uuid4()), space_id, amount_cents, v["currency"],
+                f"Capital: {v['name']}", user["id"], account_id, venture_id, month_key, now, now,
             ),
         )
-        if payload.account_id:
+        if account_id:
             await db.execute(
                 "UPDATE accounts SET balance_cents = balance_cents - ?, updated_at = ? "
                 "WHERE id = ? AND space_id = ?",
-                (payload.amount_cents, now, payload.account_id, space_id),
+                (amount_cents, now, account_id, space_id),
             )
+        await _award_xp_and_streak(space_id, user["id"], "venture_capital")
         updated = await db.fetch_one("SELECT * FROM ventures WHERE id = ?", (venture_id,))
         assert updated is not None
-        return {"venture": _enrich_venture(updated)}
+        return json_response({"venture": _enrich_venture(updated)})
 
-    @app.post("/api/ventures/{venture_id}/return")
-    async def log_venture_return(
-        venture_id: str, payload: VentureCashRequest, user: CurrentUser
-    ) -> dict:
+    async def log_venture_return(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
+        venture_id = req.params["venture_id"]
+        data = req.json()
+        amount_cents = require_int(data, "amount_cents", gt_val=0, max_val=MAX_CENTS)
+        account_id = optional_str(data, "account_id")
+        month_key = require_month_key(data, "month_key")
+        sweep_target = require_enum(
+            data, "sweep_target", {"pool", "savings", "reinvest"}, default="pool"
+        )
+
         v = await db.fetch_one(
             "SELECT * FROM ventures WHERE id = ? AND space_id = ?",
             (venture_id, space_id),
         )
         if v is None:
-            raise HTTPException(status_code=404, detail="Venture not found")
+            raise APIError(404, "Venture not found")
 
         now = _now_iso()
         await db.execute(
             "UPDATE ventures SET realized_return_cents = realized_return_cents + ?, "
             "updated_at = ? WHERE id = ?",
-            (payload.amount_cents, now, venture_id),
+            (amount_cents, now, venture_id),
         )
         await db.execute(
             """
@@ -1155,56 +1045,45 @@ def create_app(
             ) VALUES (?, ?, 'venture_return', ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
             """,
             (
-                str(uuid.uuid4()),
-                space_id,
-                payload.amount_cents,
-                v["currency"],
-                f"Return ({payload.sweep_target}): {v['name']}",
-                user["id"],
-                payload.account_id,
-                venture_id,
-                payload.month_key,
-                now,
-                f"sweep={payload.sweep_target}",
-                now,
+                str(uuid.uuid4()), space_id, amount_cents, v["currency"],
+                f"Return ({sweep_target}): {v['name']}", user["id"], account_id,
+                venture_id, month_key, now, f"sweep={sweep_target}", now,
             ),
         )
-        if payload.account_id and payload.sweep_target in {"pool", "savings"}:
+        if account_id and sweep_target in {"pool", "savings"}:
             await db.execute(
                 "UPDATE accounts SET balance_cents = balance_cents + ?, updated_at = ? "
                 "WHERE id = ? AND space_id = ?",
-                (payload.amount_cents, now, payload.account_id, space_id),
+                (amount_cents, now, account_id, space_id),
             )
+        await _award_xp_and_streak(space_id, user["id"], "venture_return")
         updated = await db.fetch_one("SELECT * FROM ventures WHERE id = ?", (venture_id,))
         assert updated is not None
-        return {"venture": _enrich_venture(updated)}
+        return json_response({"venture": _enrich_venture(updated)})
 
-    @app.post("/api/ventures/{venture_id}/valuation")
-    async def update_venture_valuation(
-        venture_id: str, payload: VentureValuationRequest, user: CurrentUser
-    ) -> dict:
+    async def update_venture_valuation(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
+        venture_id = req.params["venture_id"]
+        val_cents = require_int(req.json(), "current_valuation_cents", min_val=0, max_val=MAX_CENTS)
         v = await db.fetch_one(
             "SELECT * FROM ventures WHERE id = ? AND space_id = ?",
             (venture_id, space_id),
         )
         if v is None:
-            raise HTTPException(status_code=404, detail="Venture not found")
-        now = _now_iso()
+            raise APIError(404, "Venture not found")
         await db.execute(
             "UPDATE ventures SET current_valuation_cents = ?, updated_at = ? WHERE id = ?",
-            (payload.current_valuation_cents, now, venture_id),
+            (val_cents, _now_iso(), venture_id),
         )
         updated = await db.fetch_one("SELECT * FROM ventures WHERE id = ?", (venture_id,))
         assert updated is not None
-        return {"venture": _enrich_venture(updated)}
+        return json_response({"venture": _enrich_venture(updated)})
 
-    # --- Sprint 4: Co-Op Gamification, Kudos & Monthly Money Date ---
-    @app.get("/api/gamification")
-    async def get_gamification(
-        user: CurrentUser,
-        month: str = Query(default_factory=lambda: datetime.now(UTC).strftime("%Y-%m")),
-    ) -> dict:
+    # --- Gamification, Kudos & Money Date ---
+    async def get_gamification(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        month = req.query.get("month") or datetime.now(UTC).strftime("%Y-%m")
         space_id = await _require_active_space_id(user)
         space = await db.fetch_one("SELECT * FROM spaces WHERE id = ?", (space_id,))
         assert space is not None
@@ -1228,30 +1107,33 @@ def create_app(
             "venture_payouts": sum(1 for t in txs if t["type"] == "venture_return"),
             "debt_cleared": sum(1 for d in debts if d["current_balance_cents"] == 0),
         }
-
         challenges = await db.fetch_all(
             "SELECT * FROM challenges WHERE space_id = ? AND month_key = ? "
             "ORDER BY created_at DESC",
             (space_id, month),
         )
         evaluated = [
-            {
-                **c,
-                "completed": evaluate_challenge(c["rule_type"], c["target_value"], stats),
-            }
+            {**c, "completed": evaluate_challenge(c["rule_type"], c["target_value"], stats)}
             for c in challenges
         ]
-
-        return {
+        return json_response({
             **rank_info,
             "active_streak_days": space["active_streak_days"],
             "challenges": evaluated,
             "stats": stats,
-        }
+        })
 
-    @app.post("/api/challenges", status_code=status.HTTP_201_CREATED)
-    async def create_challenge(payload: CreateChallengeRequest, user: CurrentUser) -> dict:
+    async def create_challenge(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
+        data = req.json()
+        title = require_str(data, "title", min_len=1, max_len=100).strip()
+        description = require_str(data, "description", default="", max_len=300).strip()
+        rule_type = require_str(data, "rule_type", min_len=1, max_len=40)
+        target_value = require_float(data, "target_value", min_val=0.0)
+        xp_reward = require_int(data, "xp_reward", default=50, min_val=10, max_val=500)
+        month_key = require_month_key(data, "month_key")
+
         ch_id = str(uuid.uuid4())
         now = _now_iso()
         await db.execute(
@@ -1262,34 +1144,29 @@ def create_app(
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
             """,
             (
-                ch_id,
-                space_id,
-                payload.title.strip(),
-                payload.description.strip(),
-                payload.rule_type,
-                payload.target_value,
-                payload.xp_reward,
-                payload.month_key,
-                user["id"],
-                now,
+                ch_id, space_id, title, description, rule_type,
+                target_value, xp_reward, month_key, user["id"], now,
             ),
         )
         ch = await db.fetch_one("SELECT * FROM challenges WHERE id = ?", (ch_id,))
-        return {"challenge": ch}
+        return json_response({"challenge": ch}, status_code=201)
 
-    @app.get("/api/kudos")
-    async def list_kudos(user: CurrentUser) -> dict:
+    async def list_kudos(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
         rows = await db.fetch_all(
             "SELECT * FROM kudos WHERE space_id = ? ORDER BY created_at DESC LIMIT 30",
             (space_id,),
         )
-        return {"kudos": rows}
+        return json_response({"kudos": rows})
 
-    @app.post("/api/kudos", status_code=status.HTTP_201_CREATED)
-    async def send_kudos(payload: CreateKudosRequest, user: CurrentUser) -> dict:
+    async def send_kudos(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
-        to_uid = payload.to_uid
+        data = req.json()
+        message = require_str(data, "message", min_len=1, max_len=240).strip()
+        context_label = require_str(data, "context_label", default="", max_len=80)
+        to_uid = optional_str(data, "to_uid")
         if not to_uid:
             other = await db.fetch_one(
                 "SELECT user_id FROM members WHERE space_id = ? AND user_id != ?",
@@ -1300,35 +1177,23 @@ def create_app(
         k_id = str(uuid.uuid4())
         now = _now_iso()
         await db.execute(
-            """
-            INSERT INTO kudos (id, space_id, from_uid, to_uid, message, context_label, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                k_id,
-                space_id,
-                user["id"],
-                to_uid,
-                payload.message.strip(),
-                payload.context_label,
-                now,
-            ),
+            "INSERT INTO kudos (id, space_id, from_uid, to_uid, message, "
+            "context_label, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (k_id, space_id, user["id"], to_uid, message, context_label, now),
         )
         k = await db.fetch_one("SELECT * FROM kudos WHERE id = ?", (k_id,))
-        return {"kudos": k}
+        return json_response({"kudos": k}, status_code=201)
 
-    @app.get("/api/closeouts")
-    async def get_closeout(
-        user: CurrentUser,
-        month: str = Query(default_factory=lambda: datetime.now(UTC).strftime("%Y-%m")),
-    ) -> dict:
+    async def get_closeout(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        month = req.query.get("month") or datetime.now(UTC).strftime("%Y-%m")
         space_id = await _require_active_space_id(user)
         row = await db.fetch_one(
             "SELECT * FROM closeouts WHERE space_id = ? AND month_key = ?",
             (space_id, month),
         )
         if row is None:
-            return {
+            return json_response({
                 "closeout": {
                     "space_id": space_id,
                     "month_key": month,
@@ -1336,23 +1201,29 @@ def create_app(
                     "surplus_cents": 0,
                     "surplus_allocation_note": "",
                 }
-            }
-        return {
+            })
+        return json_response({
             "closeout": {
                 **row,
                 "completed_steps": json.loads(row.get("completed_steps_json") or "[]"),
             }
-        }
+        })
 
-    @app.post("/api/closeouts")
-    async def save_closeout(payload: SaveCloseoutRequest, user: CurrentUser) -> dict:
+    async def save_closeout(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
         space_id = await _require_active_space_id(user)
+        data = req.json()
+        month_key = require_month_key(data, "month_key")
+        completed_steps = require_str_list(data, "completed_steps")
+        surplus_cents = require_int(data, "surplus_cents", default=0)
+        note = require_str(data, "surplus_allocation_note", default="", max_len=300)
+
         existing = await db.fetch_one(
             "SELECT * FROM closeouts WHERE space_id = ? AND month_key = ?",
-            (space_id, payload.month_key),
+            (space_id, month_key),
         )
         now = _now_iso()
-        steps_json = json.dumps(payload.completed_steps)
+        steps_json = json.dumps(completed_steps)
         if existing is None:
             await db.execute(
                 """
@@ -1361,15 +1232,7 @@ def create_app(
                     surplus_allocation_note, closed_by_uid, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (
-                    space_id,
-                    payload.month_key,
-                    steps_json,
-                    payload.surplus_cents,
-                    payload.surplus_allocation_note,
-                    user["id"],
-                    now,
-                ),
+                (space_id, month_key, steps_json, surplus_cents, note, user["id"], now),
             )
             await _award_xp_and_streak(space_id, user["id"], "money_date_closeout")
         else:
@@ -1379,24 +1242,53 @@ def create_app(
                 surplus_allocation_note = ?, closed_by_uid = ?, updated_at = ?
                 WHERE space_id = ? AND month_key = ?
                 """,
-                (
-                    steps_json,
-                    payload.surplus_cents,
-                    payload.surplus_allocation_note,
-                    user["id"],
-                    now,
-                    space_id,
-                    payload.month_key,
-                ),
+                (steps_json, surplus_cents, note, user["id"], now, space_id, month_key),
             )
-        return {
+        return json_response({
             "closeout": {
                 "space_id": space_id,
-                "month_key": payload.month_key,
-                "completed_steps": payload.completed_steps,
-                "surplus_cents": payload.surplus_cents,
-                "surplus_allocation_note": payload.surplus_allocation_note,
+                "month_key": month_key,
+                "completed_steps": completed_steps,
+                "surplus_cents": surplus_cents,
+                "surplus_allocation_note": note,
             }
-        }
+        })
+
+    # Register all routes (order static routes before parameterized routes)
+    app.add_route("GET", "/api/health", health)
+    app.add_route("GET", "/api/me", get_me)
+    app.add_route("POST", "/api/spaces", create_space)
+    app.add_route("POST", "/api/spaces/join", join_space)
+    app.add_route("GET", "/api/spaces/current", get_current_space)
+    app.add_route("GET", "/api/spaces/{space_id}", get_space)
+    app.add_route("GET", "/api/accounts", list_accounts)
+    app.add_route("POST", "/api/accounts", create_account)
+    app.add_route("GET", "/api/budgets", list_budgets)
+    app.add_route("POST", "/api/budgets", create_budget)
+    app.add_route("GET", "/api/transactions/export.csv", export_transactions_csv)
+    app.add_route("GET", "/api/transactions", list_transactions)
+    app.add_route("POST", "/api/transactions", create_transaction)
+    app.add_route("GET", "/api/overview", get_overview)
+    app.add_route("GET", "/api/bills", list_bills)
+    app.add_route("POST", "/api/bills", create_bill)
+    app.add_route("POST", "/api/bills/{bill_id}/pay", pay_bill)
+    app.add_route("GET", "/api/goals", list_goals)
+    app.add_route("POST", "/api/goals", create_goal)
+    app.add_route("POST", "/api/goals/{goal_id}/contribute", contribute_goal)
+    app.add_route("GET", "/api/debts/simulate", simulate_debts)
+    app.add_route("GET", "/api/debts", list_debts)
+    app.add_route("POST", "/api/debts", create_debt)
+    app.add_route("POST", "/api/debts/{debt_id}/pay", pay_debt)
+    app.add_route("GET", "/api/ventures", list_ventures)
+    app.add_route("POST", "/api/ventures", create_venture)
+    app.add_route("POST", "/api/ventures/{venture_id}/capital", deploy_venture_capital)
+    app.add_route("POST", "/api/ventures/{venture_id}/return", log_venture_return)
+    app.add_route("POST", "/api/ventures/{venture_id}/valuation", update_venture_valuation)
+    app.add_route("GET", "/api/gamification", get_gamification)
+    app.add_route("POST", "/api/challenges", create_challenge)
+    app.add_route("GET", "/api/kudos", list_kudos)
+    app.add_route("POST", "/api/kudos", send_kudos)
+    app.add_route("GET", "/api/closeouts", get_closeout)
+    app.add_route("POST", "/api/closeouts", save_closeout)
 
     return app
