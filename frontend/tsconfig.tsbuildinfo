@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/components/missioncontrolshell.tsx","./src/components/pairingonboarding.test.tsx","./src/components/pairingonboarding.tsx","./src/lib/api.ts","./src/lib/currency.test.ts","./src/lib/currency.ts","./src/test/setup.ts"],"version":"5.9.3"}
