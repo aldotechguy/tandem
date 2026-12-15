@@ -13,6 +13,7 @@ import {
   Wifi,
   WifiOff,
   RefreshCw,
+  UserCog,
   X,
 } from 'lucide-react';
 import {
@@ -29,6 +30,7 @@ import {
   type PortfolioSummary,
   type SpaceBundle,
   type TransactionItem,
+  type UserProfile,
   type VentureItem,
 } from '../lib/api';
 import { getOutbox } from '../lib/offline';
@@ -41,6 +43,7 @@ import { VenturesView } from './VenturesView';
 import { QuestsView } from './QuestsView';
 import { MoneyDateView } from './MoneyDateView';
 import { AddEntryModal } from './AddEntryModal';
+import { ProfileModal } from './ProfileModal';
 
 type TabId = 'overview' | 'ledger' | 'budgets' | 'bills' | 'goals' | 'ventures' | 'quests' | 'money-date';
 
@@ -55,8 +58,17 @@ const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof Tent }> = [
   { id: 'money-date', label: 'Campfire Date', icon: Flame },
 ];
 
-export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
+export function MissionControlShell({
+  user,
+  bundle,
+  onUserUpdated,
+}: {
+  user: UserProfile;
+  bundle: SpaceBundle;
+  onUserUpdated: (u: UserProfile) => void;
+}) {
   const { space, members } = bundle;
+  const currentMember = members.find((m) => m.user_id === user.id);
   const [activeTab, setActiveTab] = useState<TabId>('overview');
   const [monthKey, setMonthKey] = useState(() => new Date().toISOString().slice(0, 7));
   const [overview, setOverview] = useState<OverviewData | null>(null);
@@ -72,6 +84,7 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
   const [closeout, setCloseout] = useState<CloseoutData | null>(null);
 
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
   const [showMoreDrawer, setShowMoreDrawer] = useState(false);
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
@@ -196,11 +209,21 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
           })}
         </nav>
 
-        <div className="pt-4 border-t border-[#2E2A24] text-xs text-[#A39B8F]">
-          Rank {gamification?.rank ?? 1} · {gamification?.title ?? 'First Alignment'} ·{' '}
-          <span className="font-mono-num text-[#D49A56]">
-            {gamification?.xp_total ?? space.xp_total} XP
-          </span>
+        <div className="pt-4 border-t border-[#2E2A24] space-y-2.5 text-xs text-[#A39B8F]">
+          <div>
+            Rank {gamification?.rank ?? 1} · {gamification?.title ?? 'First Alignment'} ·{' '}
+            <span className="font-mono-num text-[#D49A56]">
+              {gamification?.xp_total ?? space.xp_total} XP
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowProfileModal(true)}
+            className="w-full py-2 px-3 rounded-xl bg-[#24211D] border border-[#2E2A24] text-[#F4EFE6] text-xs font-medium flex items-center gap-2"
+          >
+            <UserCog className="h-3.5 w-3.5 text-[#D49A56]" />
+            Edit Profile &amp; Look
+          </button>
         </div>
       </aside>
 
@@ -409,6 +432,17 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
                   </button>
                 );
               })}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMoreDrawer(false);
+                  setShowProfileModal(true);
+                }}
+                className="p-3.5 rounded-xl bg-[#24211D] border border-[#38332C] flex items-center gap-2.5 text-xs font-medium text-left"
+              >
+                <UserCog className="h-4 w-4 text-[#D49A56] shrink-0" />
+                Profile &amp; Look
+              </button>
             </div>
           </div>
         </div>
@@ -432,6 +466,19 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
           budgets={overview.budgets}
           onClose={() => setShowAddModal(false)}
           onSaved={(msg) => refreshData(msg)}
+        />
+      )}
+
+      {showProfileModal && (
+        <ProfileModal
+          user={user}
+          member={currentMember}
+          currency={space.currency}
+          onClose={() => setShowProfileModal(false)}
+          onSaved={(updated) => {
+            onUserUpdated(updated);
+            refreshData('Profile & Look updated!');
+          }}
         />
       )}
     </div>
