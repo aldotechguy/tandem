@@ -1,17 +1,23 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  LayoutDashboard,
+  Tent,
+  ScrollText,
+  Backpack,
   Receipt,
-  PieChart,
-  Wallet,
-  Target,
-  TrendingUp,
+  Gem,
+  Compass,
   Trophy,
-  CalendarCheck,
+  Flame,
   Plus,
+  MoreHorizontal,
+  Wifi,
+  WifiOff,
+  RefreshCw,
+  X,
 } from 'lucide-react';
 import {
   api,
+  syncOfflineOutbox,
   type Account,
   type BillItem,
   type CloseoutData,
@@ -25,6 +31,7 @@ import {
   type TransactionItem,
   type VentureItem,
 } from '../lib/api';
+import { getOutbox } from '../lib/offline';
 import { OverviewView } from './OverviewView';
 import { LedgerView } from './LedgerView';
 import { BudgetsView } from './BudgetsView';
@@ -37,19 +44,19 @@ import { AddEntryModal } from './AddEntryModal';
 
 type TabId = 'overview' | 'ledger' | 'budgets' | 'bills' | 'goals' | 'ventures' | 'quests' | 'money-date';
 
-const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof LayoutDashboard; sprint?: string }> = [
-  { id: 'overview', label: 'Mission Control', icon: LayoutDashboard },
-  { id: 'ledger', label: 'Ledger & CSV', icon: Receipt },
-  { id: 'budgets', label: 'Budgets & Cash Flow', icon: PieChart },
-  { id: 'bills', label: 'Pool & Bills', icon: Wallet },
-  { id: 'goals', label: 'Goals & Debts', icon: Target },
-  { id: 'ventures', label: 'Ventures & ROI', icon: TrendingUp },
-  { id: 'quests', label: 'Quests & Mastery', icon: Trophy },
-  { id: 'money-date', label: 'Money Date', icon: CalendarCheck },
+const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof Tent }> = [
+  { id: 'overview', label: 'Basecamp', icon: Tent },
+  { id: 'ledger', label: 'Campfire Log', icon: ScrollText },
+  { id: 'budgets', label: 'Supply Packs', icon: Backpack },
+  { id: 'bills', label: 'Camp Upkeep', icon: Receipt },
+  { id: 'goals', label: 'Chests & Bosses', icon: Gem },
+  { id: 'ventures', label: 'Expeditions', icon: Compass },
+  { id: 'quests', label: 'Quests & High-Fives', icon: Trophy },
+  { id: 'money-date', label: 'Campfire Date', icon: Flame },
 ];
 
 export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
-  const { space } = bundle;
+  const { space, members } = bundle;
   const [activeTab, setActiveTab] = useState<TabId>('overview');
   const [monthKey, setMonthKey] = useState(() => new Date().toISOString().slice(0, 7));
   const [overview, setOverview] = useState<OverviewData | null>(null);
@@ -63,49 +70,107 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
   const [gamification, setGamification] = useState<GamificationData | null>(null);
   const [kudos, setKudos] = useState<KudosItem[]>([]);
   const [closeout, setCloseout] = useState<CloseoutData | null>(null);
-  const [showAddModal, setShowAddModal] = useState(false);
 
-  const refreshData = useCallback(async () => {
-    const [ov, accts, txs, bRes, gRes, dRes, vRes, gamRes, kRes, cRes] = await Promise.all([
-      api.getOverview(monthKey),
-      api.getAccounts(),
-      api.getTransactions(monthKey),
-      api.getBills(),
-      api.getGoals(),
-      api.getDebts(),
-      api.getVentures(),
-      api.getGamification(monthKey),
-      api.getKudos(),
-      api.getCloseout(monthKey),
-    ]);
-    setOverview(ov);
-    setAccounts(accts.accounts);
-    setTransactions(txs.transactions);
-    setBills(bRes.bills);
-    setGoals(gRes.goals);
-    setDebts(dRes.debts);
-    setVentures(vRes.ventures);
-    setPortfolio(vRes.portfolio);
-    setGamification(gamRes);
-    setKudos(kRes.kudos);
-    setCloseout(cRes.closeout);
-  }, [monthKey]);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [showMoreDrawer, setShowMoreDrawer] = useState(false);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
+  const [queuedCount, setQueuedCount] = useState(() => getOutbox().length);
+  const [syncing, setSyncing] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2600);
+  }, []);
+
+  const refreshData = useCallback(
+    async (toastMsg?: string) => {
+      setQueuedCount(getOutbox().length);
+      if (toastMsg) showToast(toastMsg);
+      const [ov, accts, txs, bRes, gRes, dRes, vRes, gamRes, kRes, cRes] = await Promise.all([
+        api.getOverview(monthKey),
+        api.getAccounts(),
+        api.getTransactions(monthKey),
+        api.getBills(),
+        api.getGoals(),
+        api.getDebts(),
+        api.getVentures(),
+        api.getGamification(monthKey),
+        api.getKudos(),
+        api.getCloseout(monthKey),
+      ]);
+      setOverview(ov);
+      setAccounts(accts.accounts);
+      setTransactions(txs.transactions);
+      setBills(bRes.bills);
+      setGoals(gRes.goals);
+      setDebts(dRes.debts);
+      setVentures(vRes.ventures);
+      setPortfolio(vRes.portfolio);
+      setGamification(gamRes);
+      setKudos(kRes.kudos);
+      setCloseout(cRes.closeout);
+    },
+    [monthKey, showToast],
+  );
+
+  const handleSyncNow = useCallback(async () => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      const res = await syncOfflineOutbox();
+      setQueuedCount(res.remaining);
+      if (res.synced > 0) {
+        showToast(`Synced ${res.synced} offline ${res.synced === 1 ? 'entry' : 'entries'}!`);
+        await refreshData();
+      }
+    } finally {
+      setSyncing(false);
+    }
+  }, [syncing, refreshData, showToast]);
 
   useEffect(() => {
     refreshData().catch(() => undefined);
-  }, [refreshData]);
+    handleSyncNow().catch(() => undefined);
+  }, [refreshData, handleSyncNow]);
+
+  useEffect(() => {
+    const onOnline = () => {
+      setIsOnline(true);
+      handleSyncNow().catch(() => undefined);
+    };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [handleSyncNow]);
 
   return (
-    <div className="min-h-screen bg-[#090D12] text-[#F1F5F9] flex">
-      <aside className="hidden md:flex w-64 shrink-0 flex-col border-r border-[#1F2A3A] bg-[#111722] p-5">
-        <div className="mb-8">
-          <div className="text-xs uppercase tracking-widest text-emerald-400 font-semibold">
-            TanDem
+    <div className="min-h-screen bg-[#0B1017] text-[#F1F5F9] flex pb-20 md:pb-0">
+      <aside className="hidden md:flex w-64 shrink-0 flex-col border-r border-[#1F2A3A] bg-[#121A26] p-5">
+        <div className="mb-6">
+          <div className="text-xs uppercase tracking-widest text-amber-400 font-semibold">
+            TanDem · Adventure
           </div>
           <div className="text-lg font-bold tracking-tight mt-0.5">{space.name}</div>
-          <div className="text-xs text-[#94A3B8] mt-0.5">
-            {space.currency} · {space.member_count}/2 Partners · Code{' '}
-            <span className="font-mono-num text-emerald-400">{space.invite_code}</span>
+          <div className="flex items-center gap-1.5 mt-2">
+            {members.map((m) => (
+              <span
+                key={m.user_id}
+                title={m.display_name}
+                className="h-7 w-7 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-bold flex items-center justify-center"
+              >
+                {m.display_name.slice(0, 1).toUpperCase()}
+              </span>
+            ))}
+            <span className="text-[11px] text-[#94A3B8] ml-1 font-mono-num">
+              Code {space.invite_code}
+            </span>
           </div>
         </div>
 
@@ -113,28 +178,19 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
-            const disabled = Boolean(item.sprint);
             return (
               <button
                 key={item.id}
                 type="button"
-                disabled={disabled}
                 onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm transition ${
+                className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm transition ${
                   active
-                    ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium'
-                    : disabled
-                      ? 'text-[#64748B] cursor-not-allowed'
-                      : 'text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#17202E]'
+                    ? 'bg-emerald-500/12 text-emerald-400 border border-emerald-500/25 font-medium'
+                    : 'text-[#94A3B8] hover:text-[#F1F5F9] hover:bg-[#192334]'
                 }`}
               >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="h-4 w-4" />
-                  {item.label}
-                </span>
-                {item.sprint && (
-                  <span className="text-[10px] font-mono-num text-[#64748B]">{item.sprint}</span>
-                )}
+                <Icon className="h-4 w-4" />
+                {item.label}
               </button>
             );
           })}
@@ -142,40 +198,74 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
 
         <div className="pt-4 border-t border-[#1F2A3A] text-xs text-[#94A3B8]">
           Rank {gamification?.rank ?? 1} · {gamification?.title ?? 'First Alignment'} ·{' '}
-          <span className="font-mono-num text-emerald-400">
+          <span className="font-mono-num text-amber-400">
             {gamification?.xp_total ?? space.xp_total} XP
           </span>
         </div>
       </aside>
 
       <main className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 border-b border-[#1F2A3A] bg-[#111722]/60 px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <header className="h-16 border-b border-[#1F2A3A] bg-[#121A26]/80 backdrop-blur-sm px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30">
+          <div className="flex items-center gap-2.5">
+            <span className="md:hidden text-sm font-bold text-emerald-400">TanDem</span>
             <input
               type="month"
               value={monthKey}
               onChange={(e) => setMonthKey(e.target.value)}
-              className="bg-[#090D12] border border-[#1F2A3A] rounded-xl px-3 py-1.5 text-xs font-mono-num"
+              className="bg-[#0B1017] border border-[#1F2A3A] rounded-xl px-2.5 py-1.5 text-xs font-mono-num"
             />
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowAddModal(true)}
-            className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#090D12] text-xs font-semibold flex items-center gap-1.5 transition"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add Entry
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleSyncNow()}
+              className={`px-2.5 py-1.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 border ${
+                !isOnline
+                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                  : queuedCount > 0
+                    ? 'bg-sky-500/10 border-sky-500/30 text-sky-300'
+                    : 'bg-[#0B1017] border-[#1F2A3A] text-[#94A3B8]'
+              }`}
+            >
+              {syncing ? (
+                <RefreshCw className="h-3 w-3 animate-spin" />
+              ) : isOnline ? (
+                <Wifi className="h-3 w-3 text-emerald-400" />
+              ) : (
+                <WifiOff className="h-3 w-3 text-amber-400" />
+              )}
+              <span>
+                {!isOnline
+                  ? `Offline${queuedCount > 0 ? ` · ${queuedCount} queued` : ''}`
+                  : queuedCount > 0
+                    ? `Sync ${queuedCount}`
+                    : 'Online'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowAddModal(true)}
+              className="hidden md:flex px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#0B1017] text-xs font-semibold items-center gap-1.5 transition"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Quick Log
+            </button>
+          </div>
         </header>
 
-        <div className="p-6 max-w-6xl w-full mx-auto">
+        <div className="p-4 sm:p-6 max-w-6xl w-full mx-auto">
           {!overview ? (
             <div className="py-16 text-center text-xs text-[#94A3B8]">
-              Loading Mission Control telemetry...
+              Lighting the campfire...
             </div>
           ) : activeTab === 'overview' ? (
-            <OverviewView currency={space.currency} overview={overview} />
+            <OverviewView
+              currency={space.currency}
+              overview={overview}
+              gamification={gamification}
+            />
           ) : activeTab === 'ledger' ? (
             <LedgerView
               currency={space.currency}
@@ -186,7 +276,7 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
             <BudgetsView
               currency={space.currency}
               budgets={overview.budgets}
-              onBudgetCreated={refreshData}
+              onBudgetCreated={() => refreshData('Supply Pack added!')}
             />
           ) : activeTab === 'bills' ? (
             <BillsView
@@ -194,7 +284,7 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
               monthKey={monthKey}
               bills={bills}
               accounts={accounts}
-              onRefresh={refreshData}
+              onRefresh={() => refreshData('+25 XP · Camp Upkeep paid!')}
             />
           ) : activeTab === 'goals' ? (
             <GoalsDebtsView
@@ -211,7 +301,7 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
               ventures={ventures}
               portfolio={portfolio}
               accounts={accounts}
-              onRefresh={refreshData}
+              onRefresh={() => refreshData('+40 XP · Expedition updated!')}
             />
           ) : activeTab === 'quests' && gamification ? (
             <QuestsView
@@ -221,10 +311,118 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
               onRefresh={refreshData}
             />
           ) : activeTab === 'money-date' && closeout ? (
-            <MoneyDateView monthKey={monthKey} closeout={closeout} onRefresh={refreshData} />
+            <MoneyDateView
+              monthKey={monthKey}
+              closeout={closeout}
+              onRefresh={() => refreshData('+100 XP · Campfire Date saved!')}
+            />
           ) : null}
         </div>
       </main>
+
+      {/* Mobile Sticky Bottom Tab Bar */}
+      <nav
+        aria-label="Mobile navigation"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#121A26]/95 backdrop-blur-md border-t border-[#1F2A3A] px-2 pt-1.5 pb-[calc(0.45rem+env(safe-area-inset-bottom))] grid grid-cols-5 items-center"
+      >
+        <button
+          type="button"
+          onClick={() => setActiveTab('overview')}
+          className={`flex flex-col items-center py-1 text-[10px] ${
+            activeTab === 'overview' ? 'text-emerald-400 font-semibold' : 'text-[#94A3B8]'
+          }`}
+        >
+          <Tent className="h-5 w-5 mb-0.5" />
+          Basecamp
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('ledger')}
+          className={`flex flex-col items-center py-1 text-[10px] ${
+            activeTab === 'ledger' ? 'text-emerald-400 font-semibold' : 'text-[#94A3B8]'
+          }`}
+        >
+          <ScrollText className="h-5 w-5 mb-0.5" />
+          Log
+        </button>
+
+        <div className="flex justify-center">
+          <button
+            type="button"
+            aria-label="Quick Log"
+            onClick={() => setShowAddModal(true)}
+            className="-mt-5 h-12 w-12 rounded-full bg-emerald-500 text-[#0B1017] shadow-lg shadow-emerald-500/25 flex items-center justify-center"
+          >
+            <Plus className="h-6 w-6" />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('budgets')}
+          className={`flex flex-col items-center py-1 text-[10px] ${
+            activeTab === 'budgets' ? 'text-emerald-400 font-semibold' : 'text-[#94A3B8]'
+          }`}
+        >
+          <Backpack className="h-5 w-5 mb-0.5" />
+          Packs
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowMoreDrawer(true)}
+          className="flex flex-col items-center py-1 text-[10px] text-[#94A3B8]"
+        >
+          <MoreHorizontal className="h-5 w-5 mb-0.5" />
+          More
+        </button>
+      </nav>
+
+      {/* Mobile "More" Sheet */}
+      {showMoreDrawer && (
+        <div className="md:hidden fixed inset-0 z-50 bg-black/70 flex items-end">
+          <div className="w-full bg-[#121A26] border-t border-[#1F2A3A] rounded-t-3xl p-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-3">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-sm font-bold">More Campgrounds</span>
+              <button
+                type="button"
+                onClick={() => setShowMoreDrawer(false)}
+                className="p-1.5 text-[#94A3B8]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              {NAV_ITEMS.slice(3).map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      setShowMoreDrawer(false);
+                    }}
+                    className="p-3.5 rounded-xl bg-[#192334] border border-[#243247] flex items-center gap-2.5 text-xs font-medium text-left"
+                  >
+                    <Icon className="h-4 w-4 text-emerald-400 shrink-0" />
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Celebratory +XP / Offline Toast */}
+      {toast && (
+        <div
+          role="status"
+          className="fixed top-20 right-4 z-50 px-4 py-2.5 rounded-xl bg-[#192334] border border-amber-400/40 text-amber-300 text-xs font-semibold shadow-xl"
+        >
+          {toast}
+        </div>
+      )}
 
       {showAddModal && overview && (
         <AddEntryModal
@@ -233,7 +431,7 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
           accounts={accounts}
           budgets={overview.budgets}
           onClose={() => setShowAddModal(false)}
-          onSaved={refreshData}
+          onSaved={(msg) => refreshData(msg)}
         />
       )}
     </div>

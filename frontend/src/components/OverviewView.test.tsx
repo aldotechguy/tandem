@@ -4,7 +4,7 @@ import { OverviewView } from './OverviewView';
 import type { OverviewData } from '../lib/api';
 
 describe('OverviewView', () => {
-  it('renders Safe-to-Spend, Burn Rate, and Dependent partner with zero obligation', () => {
+  it('renders Basecamp Safe-to-Spend, Trail Pace, and Dependent partner with zero obligation', () => {
     const mockOverview: OverviewData = {
       month_key: '2026-12',
       pool_cash_cents: 80_500_000,
@@ -51,7 +51,7 @@ describe('OverviewView', () => {
 
     render(<OverviewView currency="NGN" overview={mockOverview} />);
     expect(screen.getByText('₦655,000.00')).toBeInTheDocument();
-    expect(screen.getByText(/on track/i)).toBeInTheDocument();
+    expect(screen.getByText(/Steady Camp Pace/i)).toBeInTheDocument();
     expect(screen.getByText(/Dependent · ₦0 target/i)).toBeInTheDocument();
   });
 });
