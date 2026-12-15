@@ -14,8 +14,11 @@ import {
   api,
   type Account,
   type BillItem,
+  type CloseoutData,
   type DebtItem,
+  type GamificationData,
   type GoalItem,
+  type KudosItem,
   type OverviewData,
   type PortfolioSummary,
   type SpaceBundle,
@@ -28,6 +31,8 @@ import { BudgetsView } from './BudgetsView';
 import { BillsView } from './BillsView';
 import { GoalsDebtsView } from './GoalsDebtsView';
 import { VenturesView } from './VenturesView';
+import { QuestsView } from './QuestsView';
+import { MoneyDateView } from './MoneyDateView';
 import { AddEntryModal } from './AddEntryModal';
 
 type TabId = 'overview' | 'ledger' | 'budgets' | 'bills' | 'goals' | 'ventures' | 'quests' | 'money-date';
@@ -39,8 +44,8 @@ const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof LayoutDashboard;
   { id: 'bills', label: 'Pool & Bills', icon: Wallet },
   { id: 'goals', label: 'Goals & Debts', icon: Target },
   { id: 'ventures', label: 'Ventures & ROI', icon: TrendingUp },
-  { id: 'quests', label: 'Quests & Mastery', icon: Trophy, sprint: 'S4' },
-  { id: 'money-date', label: 'Money Date', icon: CalendarCheck, sprint: 'S4' },
+  { id: 'quests', label: 'Quests & Mastery', icon: Trophy },
+  { id: 'money-date', label: 'Money Date', icon: CalendarCheck },
 ];
 
 export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
@@ -55,10 +60,13 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
   const [debts, setDebts] = useState<DebtItem[]>([]);
   const [ventures, setVentures] = useState<VentureItem[]>([]);
   const [portfolio, setPortfolio] = useState<PortfolioSummary | null>(null);
+  const [gamification, setGamification] = useState<GamificationData | null>(null);
+  const [kudos, setKudos] = useState<KudosItem[]>([]);
+  const [closeout, setCloseout] = useState<CloseoutData | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
 
   const refreshData = useCallback(async () => {
-    const [ov, accts, txs, bRes, gRes, dRes, vRes] = await Promise.all([
+    const [ov, accts, txs, bRes, gRes, dRes, vRes, gamRes, kRes, cRes] = await Promise.all([
       api.getOverview(monthKey),
       api.getAccounts(),
       api.getTransactions(monthKey),
@@ -66,6 +74,9 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
       api.getGoals(),
       api.getDebts(),
       api.getVentures(),
+      api.getGamification(monthKey),
+      api.getKudos(),
+      api.getCloseout(monthKey),
     ]);
     setOverview(ov);
     setAccounts(accts.accounts);
@@ -75,6 +86,9 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
     setDebts(dRes.debts);
     setVentures(vRes.ventures);
     setPortfolio(vRes.portfolio);
+    setGamification(gamRes);
+    setKudos(kRes.kudos);
+    setCloseout(cRes.closeout);
   }, [monthKey]);
 
   useEffect(() => {
@@ -127,8 +141,10 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
         </nav>
 
         <div className="pt-4 border-t border-[#1F2A3A] text-xs text-[#94A3B8]">
-          Rank 1 · First Alignment ·{' '}
-          <span className="font-mono-num text-emerald-400">{space.xp_total} XP</span>
+          Rank {gamification?.rank ?? 1} · {gamification?.title ?? 'First Alignment'} ·{' '}
+          <span className="font-mono-num text-emerald-400">
+            {gamification?.xp_total ?? space.xp_total} XP
+          </span>
         </div>
       </aside>
 
@@ -197,6 +213,15 @@ export function MissionControlShell({ bundle }: { bundle: SpaceBundle }) {
               accounts={accounts}
               onRefresh={refreshData}
             />
+          ) : activeTab === 'quests' && gamification ? (
+            <QuestsView
+              monthKey={monthKey}
+              gamification={gamification}
+              kudos={kudos}
+              onRefresh={refreshData}
+            />
+          ) : activeTab === 'money-date' && closeout ? (
+            <MoneyDateView monthKey={monthKey} closeout={closeout} onRefresh={refreshData} />
           ) : null}
         </div>
       </main>

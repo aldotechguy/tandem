@@ -178,6 +178,42 @@ export interface PortfolioSummary {
   total_roi_pct: number;
 }
 
+export interface ChallengeItem {
+  id: string;
+  title: string;
+  description: string;
+  rule_type: string;
+  target_value: number;
+  xp_reward: number;
+  completed: boolean;
+}
+
+export interface GamificationData {
+  rank: number;
+  title: string;
+  xp_total: number;
+  next_rank_xp: number;
+  progress_pct: number;
+  active_streak_days: number;
+  challenges: ChallengeItem[];
+}
+
+export interface KudosItem {
+  id: string;
+  from_uid: string;
+  to_uid: string;
+  message: string;
+  context_label: string;
+  created_at: string;
+}
+
+export interface CloseoutData {
+  month_key: string;
+  completed_steps: string[];
+  surplus_cents: number;
+  surplus_allocation_note: string;
+}
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -303,4 +339,24 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+
+  getGamification: (month: string) =>
+    apiFetch<GamificationData>(`/api/gamification?month=${encodeURIComponent(month)}`),
+  createChallenge: (body: {
+    title: string;
+    description: string;
+    rule_type: string;
+    target_value: number;
+    xp_reward: number;
+    month_key: string;
+  }) => apiFetch<{ challenge: ChallengeItem }>('/api/challenges', { method: 'POST', body: JSON.stringify(body) }),
+
+  getKudos: () => apiFetch<{ kudos: KudosItem[] }>('/api/kudos'),
+  sendKudos: (body: { message: string; context_label?: string }) =>
+    apiFetch<{ kudos: KudosItem }>('/api/kudos', { method: 'POST', body: JSON.stringify(body) }),
+
+  getCloseout: (month: string) =>
+    apiFetch<{ closeout: CloseoutData }>(`/api/closeouts?month=${encodeURIComponent(month)}`),
+  saveCloseout: (body: CloseoutData) =>
+    apiFetch<{ closeout: CloseoutData }>('/api/closeouts', { method: 'POST', body: JSON.stringify(body) }),
 };
