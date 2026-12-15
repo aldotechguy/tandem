@@ -21,11 +21,17 @@ from tandem.domain.cashflow import (
     compute_zero_based_unallocated,
 )
 from tandem.domain.currency import validate_currency
+from tandem.domain.debts import DebtInput, simulate_payoff
 from tandem.domain.invites import (
     default_invite_expiry,
     generate_invite_code,
     is_invite_expired,
     normalize_invite_code,
+)
+from tandem.domain.ventures import (
+    VentureSnapshot,
+    compute_portfolio_summary,
+    compute_venture_metrics,
 )
 from tandem.seed import seed_space_defaults
 
@@ -80,6 +86,70 @@ class CreateTransactionRequest(BaseModel):
     month_key: str = Field(pattern=r"^\d{4}-\d{2}$")
     occurred_at: str | None = None
     notes: str = Field(default="", max_length=500)
+
+
+class CreateBillRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+    amount_cents: int = Field(gt=0, le=10_000_000_000_00)
+    due_day: int = Field(ge=1, le=31)
+    category_id: str | None = None
+    autopay: bool = False
+    account_id: str | None = None
+
+
+class PayBillRequest(BaseModel):
+    month_key: str = Field(pattern=r"^\d{4}-\d{2}$")
+
+
+class CreateGoalRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+    target_cents: int = Field(gt=0, le=10_000_000_000_00)
+    monthly_target_cents: int = Field(default=0, ge=0, le=10_000_000_000_00)
+    target_date: str | None = None
+
+
+class ContributeGoalRequest(BaseModel):
+    amount_cents: int = Field(gt=0, le=10_000_000_000_00)
+    account_id: str | None = None
+    month_key: str = Field(pattern=r"^\d{4}-\d{2}$")
+
+
+class CreateDebtRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    lender: str = Field(default="", max_length=80)
+    debt_type: str = Field(default="personal", max_length=30)
+    starting_balance_cents: int = Field(gt=0, le=10_000_000_000_00)
+    current_balance_cents: int = Field(ge=0, le=10_000_000_000_00)
+    apr_percent: float = Field(default=0.0, ge=0.0, le=200.0)
+    minimum_payment_cents: int = Field(ge=0, le=10_000_000_000_00)
+    due_day: int = Field(default=1, ge=1, le=31)
+    owner_type: Literal["shared", "partner_a", "partner_b"] = "shared"
+
+
+class PayDebtRequest(BaseModel):
+    amount_cents: int = Field(gt=0, le=10_000_000_000_00)
+    account_id: str | None = None
+    month_key: str = Field(pattern=r"^\d{4}-\d{2}$")
+
+
+class CreateVentureRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    venture_type: str = Field(min_length=1, max_length=50)
+    currency: str = Field(default="NGN")
+    start_date: str = Field(min_length=4, max_length=20)
+    target_exit_date: str | None = None
+    notes: str = Field(default="", max_length=500)
+
+
+class VentureCashRequest(BaseModel):
+    amount_cents: int = Field(gt=0, le=10_000_000_000_00)
+    account_id: str | None = None
+    month_key: str = Field(pattern=r"^\d{4}-\d{2}$")
+    sweep_target: Literal["pool", "savings", "reinvest"] = "pool"
+
+
+class VentureValuationRequest(BaseModel):
+    current_valuation_cents: int = Field(ge=0, le=10_000_000_000_00)
 
 
 def _now_iso() -> str:
@@ -611,5 +681,467 @@ def create_app(
             "budgets": budget_items,
             "partner_funding": partner_funding,
         }
+
+    # --- Sprint 3: Recurring Bills ---
+    @app.get("/api/bills")
+    async def list_bills(user: CurrentUser) -> dict:
+        space_id = await _require_active_space_id(user)
+        bills = await db.fetch_all(
+            "SELECT * FROM bills WHERE space_id = ? ORDER BY due_day ASC",
+            (space_id,),
+        )
+        return {"bills": bills}
+
+    @app.post("/api/bills", status_code=status.HTTP_201_CREATED)
+    async def create_bill(payload: CreateBillRequest, user: CurrentUser) -> dict:
+        space_id = await _require_active_space_id(user)
+        bill_id = str(uuid.uuid4())
+        await db.execute(
+            """
+            INSERT INTO bills (
+                id, space_id, title, amount_cents, due_day, category_id, autopay, account_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                bill_id,
+                space_id,
+                payload.title.strip(),
+                payload.amount_cents,
+                payload.due_day,
+                payload.category_id,
+                1 if payload.autopay else 0,
+                payload.account_id,
+            ),
+        )
+        bill = await db.fetch_one("SELECT * FROM bills WHERE id = ?", (bill_id,))
+        return {"bill": bill}
+
+    @app.post("/api/bills/{bill_id}/pay")
+    async def pay_bill(bill_id: str, payload: PayBillRequest, user: CurrentUser) -> dict:
+        space_id = await _require_active_space_id(user)
+        bill = await db.fetch_one(
+            "SELECT * FROM bills WHERE id = ? AND space_id = ?",
+            (bill_id, space_id),
+        )
+        if bill is None:
+            raise HTTPException(status_code=404, detail="Bill not found")
+
+        now = _now_iso()
+        await db.execute(
+            "UPDATE bills SET last_paid_month_key = ? WHERE id = ?",
+            (payload.month_key, bill_id),
+        )
+        space = await db.fetch_one("SELECT currency FROM spaces WHERE id = ?", (space_id,))
+        currency = space["currency"] if space else "NGN"
+        await db.execute(
+            """
+            INSERT INTO transactions (
+                id, space_id, type, amount_cents, currency, title, category_id,
+                actor_uid, account_id, paid_out_of_pocket, month_key, occurred_at, notes, created_at
+            ) VALUES (?, ?, 'expense', ?, ?, ?, ?, ?, ?, 0, ?, ?, 'Recurring bill payment', ?)
+            """,
+            (
+                str(uuid.uuid4()),
+                space_id,
+                bill["amount_cents"],
+                currency,
+                bill["title"],
+                bill.get("category_id"),
+                user["id"],
+                bill.get("account_id"),
+                payload.month_key,
+                now,
+                now,
+            ),
+        )
+        if bill.get("account_id"):
+            await db.execute(
+                "UPDATE accounts SET balance_cents = balance_cents - ?, updated_at = ? "
+                "WHERE id = ? AND space_id = ?",
+                (bill["amount_cents"], now, bill["account_id"], space_id),
+            )
+        updated = await db.fetch_one("SELECT * FROM bills WHERE id = ?", (bill_id,))
+        return {"bill": updated}
+
+    # --- Sprint 3: Savings Goals & Annual Sinking Funds ---
+    @app.get("/api/goals")
+    async def list_goals(user: CurrentUser) -> dict:
+        space_id = await _require_active_space_id(user)
+        goals = await db.fetch_all(
+            "SELECT * FROM goals WHERE space_id = ? ORDER BY title ASC",
+            (space_id,),
+        )
+        return {"goals": goals}
+
+    @app.post("/api/goals", status_code=status.HTTP_201_CREATED)
+    async def create_goal(payload: CreateGoalRequest, user: CurrentUser) -> dict:
+        space_id = await _require_active_space_id(user)
+        goal_id = str(uuid.uuid4())
+        await db.execute(
+            """
+            INSERT INTO goals (
+                id, space_id, title, target_cents, current_cents,
+                target_date, monthly_target_cents, status
+            ) VALUES (?, ?, ?, ?, 0, ?, ?, 'active')
+            """,
+            (
+                goal_id,
+                space_id,
+                payload.title.strip(),
+                payload.target_cents,
+                payload.target_date,
+                payload.monthly_target_cents,
+            ),
+        )
+        goal = await db.fetch_one("SELECT * FROM goals WHERE id = ?", (goal_id,))
+        return {"goal": goal}
+
+    @app.post("/api/goals/{goal_id}/contribute")
+    async def contribute_goal(
+        goal_id: str, payload: ContributeGoalRequest, user: CurrentUser
+    ) -> dict:
+        space_id = await _require_active_space_id(user)
+        goal = await db.fetch_one(
+            "SELECT * FROM goals WHERE id = ? AND space_id = ?",
+            (goal_id, space_id),
+        )
+        if goal is None:
+            raise HTTPException(status_code=404, detail="Goal not found")
+
+        now = _now_iso()
+        new_amount = goal["current_cents"] + payload.amount_cents
+        new_status = "completed" if new_amount >= goal["target_cents"] else "active"
+        await db.execute(
+            "UPDATE goals SET current_cents = ?, status = ? WHERE id = ?",
+            (new_amount, new_status, goal_id),
+        )
+        space = await db.fetch_one("SELECT currency FROM spaces WHERE id = ?", (space_id,))
+        await db.execute(
+            """
+            INSERT INTO transactions (
+                id, space_id, type, amount_cents, currency, title,
+                actor_uid, account_id, linked_goal_id, paid_out_of_pocket,
+                month_key, occurred_at, notes, created_at
+            ) VALUES (?, ?, 'goal_contribution', ?, ?, ?, ?, ?, ?, 0, ?, ?, '', ?)
+            """,
+            (
+                str(uuid.uuid4()),
+                space_id,
+                payload.amount_cents,
+                space["currency"] if space else "NGN",
+                f"Goal: {goal['title']}",
+                user["id"],
+                payload.account_id,
+                goal_id,
+                payload.month_key,
+                now,
+                now,
+            ),
+        )
+        if payload.account_id:
+            await db.execute(
+                "UPDATE accounts SET balance_cents = balance_cents - ?, updated_at = ? "
+                "WHERE id = ? AND space_id = ?",
+                (payload.amount_cents, now, payload.account_id, space_id),
+            )
+        updated = await db.fetch_one("SELECT * FROM goals WHERE id = ?", (goal_id,))
+        return {"goal": updated}
+
+    # --- Sprint 3: Outstanding Debts & Payoff Strategist ---
+    @app.get("/api/debts")
+    async def list_debts(user: CurrentUser) -> dict:
+        space_id = await _require_active_space_id(user)
+        debts = await db.fetch_all(
+            "SELECT * FROM debts WHERE space_id = ? ORDER BY apr_percent DESC",
+            (space_id,),
+        )
+        return {"debts": debts}
+
+    @app.post("/api/debts", status_code=status.HTTP_201_CREATED)
+    async def create_debt(payload: CreateDebtRequest, user: CurrentUser) -> dict:
+        space_id = await _require_active_space_id(user)
+        debt_id = str(uuid.uuid4())
+        now = _now_iso()
+        await db.execute(
+            """
+            INSERT INTO debts (
+                id, space_id, name, lender, debt_type, starting_balance_cents,
+                current_balance_cents, apr_percent, minimum_payment_cents,
+                due_day, owner_type, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                debt_id,
+                space_id,
+                payload.name.strip(),
+                payload.lender.strip(),
+                payload.debt_type,
+                payload.starting_balance_cents,
+                payload.current_balance_cents,
+                payload.apr_percent,
+                payload.minimum_payment_cents,
+                payload.due_day,
+                payload.owner_type,
+                now,
+            ),
+        )
+        debt = await db.fetch_one("SELECT * FROM debts WHERE id = ?", (debt_id,))
+        return {"debt": debt}
+
+    @app.post("/api/debts/{debt_id}/pay")
+    async def pay_debt(debt_id: str, payload: PayDebtRequest, user: CurrentUser) -> dict:
+        space_id = await _require_active_space_id(user)
+        debt = await db.fetch_one(
+            "SELECT * FROM debts WHERE id = ? AND space_id = ?",
+            (debt_id, space_id),
+        )
+        if debt is None:
+            raise HTTPException(status_code=404, detail="Debt not found")
+
+        now = _now_iso()
+        new_bal = max(0, debt["current_balance_cents"] - payload.amount_cents)
+        await db.execute(
+            "UPDATE debts SET current_balance_cents = ?, last_paid_month_key = ?, "
+            "updated_at = ? WHERE id = ?",
+            (new_bal, payload.month_key, now, debt_id),
+        )
+        space = await db.fetch_one("SELECT currency FROM spaces WHERE id = ?", (space_id,))
+        await db.execute(
+            """
+            INSERT INTO transactions (
+                id, space_id, type, amount_cents, currency, title,
+                actor_uid, account_id, linked_debt_id, paid_out_of_pocket,
+                month_key, occurred_at, notes, created_at
+            ) VALUES (?, ?, 'debt_payment', ?, ?, ?, ?, ?, ?, 0, ?, ?, '', ?)
+            """,
+            (
+                str(uuid.uuid4()),
+                space_id,
+                payload.amount_cents,
+                space["currency"] if space else "NGN",
+                f"Debt Payment: {debt['name']}",
+                user["id"],
+                payload.account_id,
+                debt_id,
+                payload.month_key,
+                now,
+                now,
+            ),
+        )
+        if payload.account_id:
+            await db.execute(
+                "UPDATE accounts SET balance_cents = balance_cents - ?, updated_at = ? "
+                "WHERE id = ? AND space_id = ?",
+                (payload.amount_cents, now, payload.account_id, space_id),
+            )
+        updated = await db.fetch_one("SELECT * FROM debts WHERE id = ?", (debt_id,))
+        return {"debt": updated}
+
+    @app.get("/api/debts/simulate")
+    async def simulate_debts(
+        user: CurrentUser,
+        strategy: Literal["avalanche", "snowball"] = Query(default="avalanche"),
+        extra_cents: int = Query(default=0, ge=0),
+    ) -> dict:
+        space_id = await _require_active_space_id(user)
+        rows = await db.fetch_all("SELECT * FROM debts WHERE space_id = ?", (space_id,))
+        inputs = [
+            DebtInput(
+                id=r["id"],
+                name=r["name"],
+                current_balance_cents=r["current_balance_cents"],
+                apr_percent=r["apr_percent"],
+                minimum_payment_cents=r["minimum_payment_cents"],
+            )
+            for r in rows
+        ]
+        return simulate_payoff(inputs, extra_monthly_cents=extra_cents, strategy=strategy)
+
+    # --- Sprint 3: Ventures & Investment Returns ---
+    def _enrich_venture(v: dict) -> dict:
+        metrics = compute_venture_metrics(
+            v["invested_cents"],
+            v["realized_return_cents"],
+            v["current_valuation_cents"],
+        )
+        return {**v, "metrics": metrics}
+
+    @app.get("/api/ventures")
+    async def list_ventures(user: CurrentUser) -> dict:
+        space_id = await _require_active_space_id(user)
+        space = await db.fetch_one("SELECT * FROM spaces WHERE id = ?", (space_id,))
+        assert space is not None
+        fx = json.loads(space.get("fx_rates_json") or "{}")
+        rows = await db.fetch_all(
+            "SELECT * FROM ventures WHERE space_id = ? ORDER BY updated_at DESC",
+            (space_id,),
+        )
+        enriched = [_enrich_venture(r) for r in rows]
+        snapshots = [
+            VentureSnapshot(
+                currency=r["currency"],
+                invested_cents=r["invested_cents"],
+                realized_return_cents=r["realized_return_cents"],
+                current_valuation_cents=r["current_valuation_cents"],
+            )
+            for r in rows
+        ]
+        portfolio = compute_portfolio_summary(
+            snapshots,
+            base_currency=space["currency"],
+            fx_rates_to_base=fx,
+        )
+        return {"ventures": enriched, "portfolio": portfolio}
+
+    @app.post("/api/ventures", status_code=status.HTTP_201_CREATED)
+    async def create_venture(payload: CreateVentureRequest, user: CurrentUser) -> dict:
+        space_id = await _require_active_space_id(user)
+        currency = validate_currency(payload.currency)
+        v_id = str(uuid.uuid4())
+        now = _now_iso()
+        await db.execute(
+            """
+            INSERT INTO ventures (
+                id, space_id, name, venture_type, currency, status,
+                invested_cents, realized_return_cents, current_valuation_cents,
+                start_date, target_exit_date, notes, updated_at
+            ) VALUES (?, ?, ?, ?, ?, 'active', 0, 0, 0, ?, ?, ?, ?)
+            """,
+            (
+                v_id,
+                space_id,
+                payload.name.strip(),
+                payload.venture_type.strip(),
+                currency,
+                payload.start_date,
+                payload.target_exit_date,
+                payload.notes,
+                now,
+            ),
+        )
+        v = await db.fetch_one("SELECT * FROM ventures WHERE id = ?", (v_id,))
+        assert v is not None
+        return {"venture": _enrich_venture(v)}
+
+    @app.post("/api/ventures/{venture_id}/capital")
+    async def deploy_venture_capital(
+        venture_id: str, payload: VentureCashRequest, user: CurrentUser
+    ) -> dict:
+        space_id = await _require_active_space_id(user)
+        v = await db.fetch_one(
+            "SELECT * FROM ventures WHERE id = ? AND space_id = ?",
+            (venture_id, space_id),
+        )
+        if v is None:
+            raise HTTPException(status_code=404, detail="Venture not found")
+
+        now = _now_iso()
+        await db.execute(
+            "UPDATE ventures SET invested_cents = invested_cents + ?, "
+            "current_valuation_cents = current_valuation_cents + ?, updated_at = ? WHERE id = ?",
+            (payload.amount_cents, payload.amount_cents, now, venture_id),
+        )
+        await db.execute(
+            """
+            INSERT INTO transactions (
+                id, space_id, type, amount_cents, currency, title,
+                actor_uid, account_id, linked_venture_id, paid_out_of_pocket,
+                month_key, occurred_at, notes, created_at
+            ) VALUES (?, ?, 'venture_capital', ?, ?, ?, ?, ?, ?, 0, ?, ?, '', ?)
+            """,
+            (
+                str(uuid.uuid4()),
+                space_id,
+                payload.amount_cents,
+                v["currency"],
+                f"Capital: {v['name']}",
+                user["id"],
+                payload.account_id,
+                venture_id,
+                payload.month_key,
+                now,
+                now,
+            ),
+        )
+        if payload.account_id:
+            await db.execute(
+                "UPDATE accounts SET balance_cents = balance_cents - ?, updated_at = ? "
+                "WHERE id = ? AND space_id = ?",
+                (payload.amount_cents, now, payload.account_id, space_id),
+            )
+        updated = await db.fetch_one("SELECT * FROM ventures WHERE id = ?", (venture_id,))
+        assert updated is not None
+        return {"venture": _enrich_venture(updated)}
+
+    @app.post("/api/ventures/{venture_id}/return")
+    async def log_venture_return(
+        venture_id: str, payload: VentureCashRequest, user: CurrentUser
+    ) -> dict:
+        space_id = await _require_active_space_id(user)
+        v = await db.fetch_one(
+            "SELECT * FROM ventures WHERE id = ? AND space_id = ?",
+            (venture_id, space_id),
+        )
+        if v is None:
+            raise HTTPException(status_code=404, detail="Venture not found")
+
+        now = _now_iso()
+        await db.execute(
+            "UPDATE ventures SET realized_return_cents = realized_return_cents + ?, "
+            "updated_at = ? WHERE id = ?",
+            (payload.amount_cents, now, venture_id),
+        )
+        await db.execute(
+            """
+            INSERT INTO transactions (
+                id, space_id, type, amount_cents, currency, title,
+                actor_uid, account_id, linked_venture_id, paid_out_of_pocket,
+                month_key, occurred_at, notes, created_at
+            ) VALUES (?, ?, 'venture_return', ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+            """,
+            (
+                str(uuid.uuid4()),
+                space_id,
+                payload.amount_cents,
+                v["currency"],
+                f"Return ({payload.sweep_target}): {v['name']}",
+                user["id"],
+                payload.account_id,
+                venture_id,
+                payload.month_key,
+                now,
+                f"sweep={payload.sweep_target}",
+                now,
+            ),
+        )
+        if payload.account_id and payload.sweep_target in {"pool", "savings"}:
+            await db.execute(
+                "UPDATE accounts SET balance_cents = balance_cents + ?, updated_at = ? "
+                "WHERE id = ? AND space_id = ?",
+                (payload.amount_cents, now, payload.account_id, space_id),
+            )
+        updated = await db.fetch_one("SELECT * FROM ventures WHERE id = ?", (venture_id,))
+        assert updated is not None
+        return {"venture": _enrich_venture(updated)}
+
+    @app.post("/api/ventures/{venture_id}/valuation")
+    async def update_venture_valuation(
+        venture_id: str, payload: VentureValuationRequest, user: CurrentUser
+    ) -> dict:
+        space_id = await _require_active_space_id(user)
+        v = await db.fetch_one(
+            "SELECT * FROM ventures WHERE id = ? AND space_id = ?",
+            (venture_id, space_id),
+        )
+        if v is None:
+            raise HTTPException(status_code=404, detail="Venture not found")
+        now = _now_iso()
+        await db.execute(
+            "UPDATE ventures SET current_valuation_cents = ?, updated_at = ? WHERE id = ?",
+            (payload.current_valuation_cents, now, venture_id),
+        )
+        updated = await db.fetch_one("SELECT * FROM ventures WHERE id = ?", (venture_id,))
+        assert updated is not None
+        return {"venture": _enrich_venture(updated)}
 
     return app
