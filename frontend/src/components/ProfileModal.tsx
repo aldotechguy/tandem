@@ -11,7 +11,7 @@ interface Props {
   onSaved: (updatedUser: UserProfile) => void;
 }
 
-const THEME_OPTIONS: Array<{
+export const THEME_OPTIONS: Array<{
   id: GenderTheme;
   label: string;
   subtitle: string;
