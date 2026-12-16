@@ -9,10 +9,19 @@ interface Props {
   goals: GoalItem[];
   debts: DebtItem[];
   accounts: Account[];
+  currentUserId?: string;
   onRefresh: (toast?: string) => void;
 }
 
-export function GoalsDebtsView({ currency, monthKey, goals, debts, accounts, onRefresh }: Props) {
+export function GoalsDebtsView({
+  currency,
+  monthKey,
+  goals,
+  debts,
+  accounts,
+  currentUserId,
+  onRefresh,
+}: Props) {
   const [strategy, setStrategy] = useState<'avalanche' | 'snowball'>('avalanche');
   const [extraPay, setExtraPay] = useState('0');
   const [sim, setSim] = useState<DebtSimulation | null>(null);
@@ -99,17 +108,19 @@ export function GoalsDebtsView({ currency, monthKey, goals, debts, accounts, onR
                     >
                       + Fill Chest
                     </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete ${g.title}`}
-                      onClick={async () => {
-                        await api.deleteGoal(g.id);
-                        onRefresh('Treasure Chest removed & Unassigned synced!');
-                      }}
-                      className="p-1.5 text-[#A39B8F] hover:text-[#D97575]"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {(!g.created_by_uid || !currentUserId || g.created_by_uid === currentUserId) && (
+                      <button
+                        type="button"
+                        aria-label={`Delete ${g.title}`}
+                        onClick={async () => {
+                          await api.deleteGoal(g.id);
+                          onRefresh('Treasure Chest removed & Unassigned synced!');
+                        }}
+                        className="p-1.5 text-[#A39B8F] hover:text-[#D97575]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
                 <div className="h-2.5 rounded-full bg-[#141311] overflow-hidden">
@@ -234,17 +245,19 @@ export function GoalsDebtsView({ currency, monthKey, goals, debts, accounts, onR
                     >
                       Strike Boss
                     </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete ${d.name}`}
-                      onClick={async () => {
-                        await api.deleteDebt(d.id);
-                        onRefresh('Debt Boss removed & Safe-to-Spend synced!');
-                      }}
-                      className="p-1.5 text-[#A39B8F] hover:text-[#D97575]"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {(!d.created_by_uid || !currentUserId || d.created_by_uid === currentUserId) && (
+                      <button
+                        type="button"
+                        aria-label={`Delete ${d.name}`}
+                        onClick={async () => {
+                          await api.deleteDebt(d.id);
+                          onRefresh('Debt Boss removed & Safe-to-Spend synced!');
+                        }}
+                        className="p-1.5 text-[#A39B8F] hover:text-[#D97575]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
                 <div className="h-2.5 rounded-full bg-[#141311] overflow-hidden">

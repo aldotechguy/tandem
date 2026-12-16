@@ -20,6 +20,7 @@ import {
   api,
   syncOfflineOutbox,
   type Account,
+  type AuditLogItem,
   type BillItem,
   type CloseoutData,
   type DebtItem,
@@ -75,6 +76,7 @@ export function MissionControlShell({
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [bills, setBills] = useState<BillItem[]>([]);
   const [goals, setGoals] = useState<GoalItem[]>([]);
   const [debts, setDebts] = useState<DebtItem[]>([]);
@@ -104,10 +106,11 @@ export function MissionControlShell({
     async (toastMsg?: string) => {
       setQueuedCount(getOutbox().length);
       if (toastMsg) showToast(toastMsg);
-      const [ov, accts, txs, bRes, gRes, dRes, vRes, gamRes, kRes, cRes] = await Promise.all([
+      const [ov, accts, txs, aLogs, bRes, gRes, dRes, vRes, gamRes, kRes, cRes] = await Promise.all([
         api.getOverview(monthKey),
         api.getAccounts(),
         api.getTransactions(monthKey),
+        api.getAuditLogs(),
         api.getBills(),
         api.getGoals(),
         api.getDebts(),
@@ -119,6 +122,7 @@ export function MissionControlShell({
       setOverview(ov);
       setAccounts(accts.accounts);
       setTransactions(txs.transactions);
+      setAuditLogs(aLogs.audit_logs);
       setBills(bRes.bills);
       setGoals(gRes.goals);
       setDebts(dRes.debts);
@@ -297,14 +301,17 @@ export function MissionControlShell({
               currency={space.currency}
               monthKey={monthKey}
               transactions={transactions}
+              auditLogs={auditLogs}
               accounts={accounts}
               budgets={overview.budgets}
+              currentUserId={user.id}
               onRefresh={refreshData}
             />
           ) : activeTab === 'budgets' ? (
             <BudgetsView
               currency={space.currency}
               budgets={overview.budgets}
+              currentUserId={user.id}
               onBudgetCreated={(msg) => refreshData(msg ?? 'Supply Pack updated!')}
             />
           ) : activeTab === 'bills' ? (
@@ -313,6 +320,7 @@ export function MissionControlShell({
               monthKey={monthKey}
               bills={bills}
               accounts={accounts}
+              currentUserId={user.id}
               onRefresh={(msg) => refreshData(msg ?? '+25 XP · Camp Upkeep paid!')}
             />
           ) : activeTab === 'goals' ? (
@@ -322,6 +330,7 @@ export function MissionControlShell({
               goals={goals}
               debts={debts}
               accounts={accounts}
+              currentUserId={user.id}
               onRefresh={refreshData}
             />
           ) : activeTab === 'ventures' && portfolio ? (
@@ -330,6 +339,7 @@ export function MissionControlShell({
               ventures={ventures}
               portfolio={portfolio}
               accounts={accounts}
+              currentUserId={user.id}
               onRefresh={() => refreshData('+40 XP · Expedition updated!')}
             />
           ) : activeTab === 'quests' && gamification ? (

@@ -15,6 +15,7 @@ interface Props {
 export function EditEntryModal({ currency, tx, accounts, budgets, onClose, onSaved }: Props) {
   const [title, setTitle] = useState(tx.title);
   const [amount, setAmount] = useState(() => String((tx.amount_cents / 100).toFixed(2)));
+  const [occurredDate, setOccurredDate] = useState(() => tx.occurred_at.slice(0, 10));
   const [categoryId, setCategoryId] = useState(tx.category_id ?? '');
   const [accountId, setAccountId] = useState(tx.account_id ?? '');
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -36,6 +37,7 @@ export function EditEntryModal({ currency, tx, accounts, budgets, onClose, onSav
         amount_cents: amountCents,
         category_id: tx.type === 'expense' ? categoryId || null : tx.category_id,
         account_id: accountId || null,
+        occurred_at: `${occurredDate}T12:00:00+00:00`,
       });
       onSaved('Entry updated & balances synced!');
       onClose();
@@ -94,6 +96,17 @@ export function EditEntryModal({ currency, tx, accounts, budgets, onClose, onSav
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               className="w-full bg-[#141311] border border-[#2E2A24] rounded-xl px-3.5 py-2.5 text-base font-mono-num"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs text-[#A39B8F] mb-1">Date</label>
+            <input
+              type="date"
+              aria-label="Edit entry date"
+              value={occurredDate}
+              onChange={(e) => setOccurredDate(e.target.value)}
+              className="w-full bg-[#141311] border border-[#2E2A24] rounded-xl px-3.5 py-2.5 text-sm font-mono-num"
             />
           </div>
 
