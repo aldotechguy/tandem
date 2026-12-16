@@ -112,7 +112,7 @@ def create_app(
         )
         return await _get_or_create_user(db, identity)
 
-    async def _require_active_space_id(user: dict) -> str:
+    async def _require_active_space_id(user: dict, *, require_open: bool = False) -> str:
         space_id = user.get("active_space_id")
         if not space_id:
             raise APIError(404, "No active space")
@@ -122,7 +122,44 @@ def create_app(
         )
         if member is None:
             raise APIError(403, "Not a member of this space")
+        if require_open:
+            space = await db.fetch_one("SELECT status FROM spaces WHERE id = ?", (space_id,))
+            if space and space.get("status") == "closed":
+                raise APIError(409, "Space is closed (read-only)")
         return space_id
+
+    async def _fetch_user_spaces(user_id: str) -> list[dict]:
+        return await db.fetch_all(
+            """
+            SELECT s.id, s.name, s.currency, s.status, s.member_count, s.invite_code,
+                   s.monthly_pool_target_cents, s.closed_at, s.updated_at, m.pool_role
+            FROM spaces s
+            JOIN members m ON m.space_id = s.id
+            WHERE m.user_id = ?
+            ORDER BY s.updated_at DESC
+            """,
+            (user_id,),
+        )
+
+    async def _delete_space_records(space_id: str) -> None:
+        # Delete in dependency-safe order before removing the space row
+        for table in (
+            "audit_logs",
+            "kudos",
+            "closeouts",
+            "challenges",
+            "transactions",
+            "bills",
+            "goals",
+            "debts",
+            "ventures",
+            "budgets",
+            "accounts",
+            "invites",
+            "members",
+        ):
+            await db.execute(f"DELETE FROM {table} WHERE space_id = ?", (space_id,))
+        await db.execute("DELETE FROM spaces WHERE id = ?", (space_id,))
 
     async def _award_xp_and_streak(space_id: str, user_id: str, action_type: str) -> int:
         xp = xp_for_action(action_type)
@@ -192,7 +229,9 @@ def create_app(
         return json_response({"status": "ok", "service": "tandem-mission-control"})
 
     async def get_me(req: RequestContext) -> ResponsePayload:
-        return json_response(await current_user(req))
+        user = await current_user(req)
+        spaces = await _fetch_user_spaces(user["id"])
+        return json_response({**user, "spaces": spaces})
 
     async def update_profile(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
@@ -439,6 +478,135 @@ def create_app(
             raise APIError(404, "No active space")
         return json_response(await _space_bundle(db, space_id))
 
+    async def list_user_spaces(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        return json_response({"spaces": await _fetch_user_spaces(user["id"])})
+
+    async def activate_space(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = req.params["space_id"]
+        space = await db.fetch_one("SELECT id FROM spaces WHERE id = ?", (space_id,))
+        if space is None:
+            raise APIError(404, "Space not found")
+        member = await db.fetch_one(
+            "SELECT * FROM members WHERE space_id = ? AND user_id = ?",
+            (space_id, user["id"]),
+        )
+        if member is None:
+            raise APIError(403, "Not a member of this TanDem space")
+        await db.execute(
+            "UPDATE users SET active_space_id = ? WHERE id = ?",
+            (space_id, user["id"]),
+        )
+        return json_response(await _space_bundle(db, space_id))
+
+    async def exit_space(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user)
+        space = await db.fetch_one("SELECT * FROM spaces WHERE id = ?", (space_id,))
+        await db.execute(
+            "DELETE FROM members WHERE space_id = ? AND user_id = ?",
+            (space_id, user["id"]),
+        )
+        remaining = await db.fetch_all(
+            "SELECT user_id FROM members WHERE space_id = ?", (space_id,)
+        )
+        if not remaining:
+            await _delete_space_records(space_id)
+        else:
+            await db.execute(
+                "UPDATE spaces SET member_count = ?, updated_at = ? WHERE id = ?",
+                (len(remaining), _now_iso(), space_id),
+            )
+            await _record_audit(
+                space_id,
+                user,
+                "space",
+                space_id,
+                "update",
+                f"{user['display_name']} exited Basecamp ({space['name'] if space else ''})",
+            )
+
+        next_row = await db.fetch_one(
+            "SELECT space_id FROM members WHERE user_id = ? ORDER BY joined_at DESC LIMIT 1",
+            (user["id"],),
+        )
+        next_space_id = next_row["space_id"] if next_row else None
+        await db.execute(
+            "UPDATE users SET active_space_id = ? WHERE id = ?",
+            (next_space_id, user["id"]),
+        )
+        return json_response({"exited_space_id": space_id, "active_space_id": next_space_id})
+
+    async def close_space(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user)
+        member = await db.fetch_one(
+            "SELECT pool_role FROM members WHERE space_id = ? AND user_id = ?",
+            (space_id, user["id"]),
+        )
+        if not member or member["pool_role"] != "contributor":
+            raise APIError(403, "Only Contributors can close down a space")
+        space = await db.fetch_one("SELECT * FROM spaces WHERE id = ?", (space_id,))
+        if space and space.get("status") != "closed":
+            now = _now_iso()
+            await db.execute(
+                "UPDATE spaces SET status = 'closed', closed_at = ?, closed_by_uid = ?, "
+                "updated_at = ? WHERE id = ?",
+                (now, user["id"], now, space_id),
+            )
+            await db.execute("DELETE FROM invites WHERE space_id = ?", (space_id,))
+            await _record_audit(
+                space_id,
+                user,
+                "space",
+                space_id,
+                "update",
+                f"Closed down Basecamp ({space['name']})",
+            )
+        return json_response(await _space_bundle(db, space_id))
+
+    async def delete_space(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user)
+        member = await db.fetch_one(
+            "SELECT pool_role FROM members WHERE space_id = ? AND user_id = ?",
+            (space_id, user["id"]),
+        )
+        if not member or member["pool_role"] != "contributor":
+            raise APIError(403, "Only Contributors can delete a space")
+        space = await db.fetch_one("SELECT * FROM spaces WHERE id = ?", (space_id,))
+        if space is None:
+            raise APIError(404, "Space not found")
+        data = req.json()
+        confirm_name = require_str(data, "confirm_name", min_len=1, max_len=80).strip()
+        if confirm_name != space["name"]:
+            raise APIError(422, "Confirmation name does not match space name")
+
+        affected_users = await db.fetch_all(
+            "SELECT id FROM users WHERE active_space_id = ?", (space_id,)
+        )
+        await _delete_space_records(space_id)
+
+        caller_next_space_id = None
+        for u_row in affected_users:
+            uid = u_row["id"]
+            next_row = await db.fetch_one(
+                "SELECT space_id FROM members WHERE user_id = ? ORDER BY joined_at DESC LIMIT 1",
+                (uid,),
+            )
+            next_id = next_row["space_id"] if next_row else None
+            await db.execute(
+                "UPDATE users SET active_space_id = ? WHERE id = ?",
+                (next_id, uid),
+            )
+            if uid == user["id"]:
+                caller_next_space_id = next_id
+
+        return json_response(
+            {"deleted_space_id": space_id, "active_space_id": caller_next_space_id}
+        )
+
     async def get_space(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
         space_id = req.params["space_id"]
@@ -467,7 +635,7 @@ def create_app(
 
     async def fund_partner_wallet(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         target_uid = req.params["user_id"]
         target_member = await db.fetch_one(
             "SELECT * FROM members WHERE space_id = ? AND user_id = ?",
@@ -534,7 +702,7 @@ def create_app(
 
     async def create_account(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         data = req.json()
         name = require_str(data, "name", min_len=1, max_len=60).strip()
         acct_type = require_str(data, "type", default="checking", max_len=30)
@@ -576,7 +744,7 @@ def create_app(
 
     async def create_budget(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         data = req.json()
         name = require_str(data, "name", min_len=1, max_len=60).strip()
         bucket = require_enum(data, "bucket", {"needs", "wants", "future"})
@@ -605,7 +773,7 @@ def create_app(
 
     async def update_budget(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         budget_id = req.params["budget_id"]
         existing = await db.fetch_one(
             "SELECT * FROM budgets WHERE id = ? AND space_id = ? AND is_archived = 0",
@@ -643,7 +811,7 @@ def create_app(
 
     async def delete_budget(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         budget_id = req.params["budget_id"]
         existing = await db.fetch_one(
             "SELECT * FROM budgets WHERE id = ? AND space_id = ?",
@@ -686,7 +854,7 @@ def create_app(
 
     async def create_transaction(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         data = req.json()
         tx_type = require_enum(data, "type", TX_TYPES)
         amount_cents = require_int(data, "amount_cents", gt_val=0, max_val=MAX_CENTS)
@@ -809,7 +977,7 @@ def create_app(
 
     async def update_transaction(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         tx_id = req.params["tx_id"]
         old_tx = await db.fetch_one(
             "SELECT * FROM transactions WHERE id = ? AND space_id = ?",
@@ -879,7 +1047,7 @@ def create_app(
 
     async def delete_transaction(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         tx_id = req.params["tx_id"]
         old_tx = await db.fetch_one(
             "SELECT * FROM transactions WHERE id = ? AND space_id = ?",
@@ -1069,7 +1237,7 @@ def create_app(
 
     async def create_bill(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         data = req.json()
         title = require_str(data, "title", min_len=1, max_len=80).strip()
         amount_cents = require_int(data, "amount_cents", gt_val=0, max_val=MAX_CENTS)
@@ -1099,7 +1267,7 @@ def create_app(
 
     async def pay_bill(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         bill_id = req.params["bill_id"]
         data = req.json()
         month_key = require_month_key(data, "month_key")
@@ -1143,7 +1311,7 @@ def create_app(
 
     async def update_bill(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         bill_id = req.params["bill_id"]
         existing = await db.fetch_one(
             "SELECT * FROM bills WHERE id = ? AND space_id = ?",
@@ -1187,7 +1355,7 @@ def create_app(
 
     async def delete_bill(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         bill_id = req.params["bill_id"]
         existing = await db.fetch_one(
             "SELECT * FROM bills WHERE id = ? AND space_id = ?",
@@ -1215,7 +1383,7 @@ def create_app(
 
     async def create_goal(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         data = req.json()
         title = require_str(data, "title", min_len=1, max_len=80).strip()
         target_cents = require_int(data, "target_cents", gt_val=0, max_val=MAX_CENTS)
@@ -1242,7 +1410,7 @@ def create_app(
 
     async def contribute_goal(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         goal_id = req.params["goal_id"]
         data = req.json()
         amount_cents = require_int(data, "amount_cents", gt_val=0, max_val=MAX_CENTS)
@@ -1290,7 +1458,7 @@ def create_app(
 
     async def update_goal(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         goal_id = req.params["goal_id"]
         existing = await db.fetch_one(
             "SELECT * FROM goals WHERE id = ? AND space_id = ?",
@@ -1330,7 +1498,7 @@ def create_app(
 
     async def delete_goal(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         goal_id = req.params["goal_id"]
         existing = await db.fetch_one(
             "SELECT * FROM goals WHERE id = ? AND space_id = ?",
@@ -1362,7 +1530,7 @@ def create_app(
 
     async def create_debt(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         data = req.json()
         name = require_str(data, "name", min_len=1, max_len=80).strip()
         lender = require_str(data, "lender", default="", max_len=80).strip()
@@ -1406,7 +1574,7 @@ def create_app(
 
     async def pay_debt(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         debt_id = req.params["debt_id"]
         data = req.json()
         amount_cents = require_int(data, "amount_cents", gt_val=0, max_val=MAX_CENTS)
@@ -1455,7 +1623,7 @@ def create_app(
 
     async def update_debt(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         debt_id = req.params["debt_id"]
         existing = await db.fetch_one(
             "SELECT * FROM debts WHERE id = ? AND space_id = ?",
@@ -1499,7 +1667,7 @@ def create_app(
 
     async def delete_debt(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         debt_id = req.params["debt_id"]
         existing = await db.fetch_one(
             "SELECT * FROM debts WHERE id = ? AND space_id = ?",
@@ -1576,7 +1744,7 @@ def create_app(
 
     async def create_venture(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         data = req.json()
         name = require_str(data, "name", min_len=1, max_len=80).strip()
         venture_type = require_str(data, "venture_type", min_len=1, max_len=50).strip()
@@ -1609,7 +1777,7 @@ def create_app(
 
     async def deploy_venture_capital(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         venture_id = req.params["venture_id"]
         data = req.json()
         amount_cents = require_int(data, "amount_cents", gt_val=0, max_val=MAX_CENTS)
@@ -1655,7 +1823,7 @@ def create_app(
 
     async def log_venture_return(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         venture_id = req.params["venture_id"]
         data = req.json()
         amount_cents = require_int(data, "amount_cents", gt_val=0, max_val=MAX_CENTS)
@@ -1705,7 +1873,7 @@ def create_app(
 
     async def update_venture_valuation(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         venture_id = req.params["venture_id"]
         val_cents = require_int(req.json(), "current_valuation_cents", min_val=0, max_val=MAX_CENTS)
         v = await db.fetch_one(
@@ -1724,7 +1892,7 @@ def create_app(
 
     async def update_venture(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         venture_id = req.params["venture_id"]
         existing = await db.fetch_one(
             "SELECT * FROM ventures WHERE id = ? AND space_id = ?",
@@ -1764,7 +1932,7 @@ def create_app(
 
     async def delete_venture(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         venture_id = req.params["venture_id"]
         existing = await db.fetch_one(
             "SELECT * FROM ventures WHERE id = ? AND space_id = ?",
@@ -1829,7 +1997,7 @@ def create_app(
 
     async def create_challenge(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         data = req.json()
         title = require_str(data, "title", min_len=1, max_len=100).strip()
         description = require_str(data, "description", default="", max_len=300).strip()
@@ -1866,7 +2034,7 @@ def create_app(
 
     async def send_kudos(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         data = req.json()
         message = require_str(data, "message", min_len=1, max_len=240).strip()
         context_label = require_str(data, "context_label", default="", max_len=80)
@@ -1915,7 +2083,7 @@ def create_app(
 
     async def save_closeout(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
-        space_id = await _require_active_space_id(user)
+        space_id = await _require_active_space_id(user, require_open=True)
         data = req.json()
         month_key = require_month_key(data, "month_key")
         completed_steps = require_str_list(data, "completed_steps")
@@ -1972,9 +2140,14 @@ def create_app(
     app.add_route("GET", "/api/health", health)
     app.add_route("GET", "/api/me", get_me)
     app.add_route("PATCH", "/api/profile", update_profile)
+    app.add_route("GET", "/api/spaces", list_user_spaces)
     app.add_route("POST", "/api/spaces", create_space)
     app.add_route("POST", "/api/spaces/join", join_space)
     app.add_route("GET", "/api/spaces/current", get_current_space)
+    app.add_route("POST", "/api/spaces/current/exit", exit_space)
+    app.add_route("POST", "/api/spaces/current/close", close_space)
+    app.add_route("DELETE", "/api/spaces/current", delete_space)
+    app.add_route("POST", "/api/spaces/{space_id}/activate", activate_space)
     app.add_route("GET", "/api/spaces/{space_id}", get_space)
     app.add_route("GET", "/api/accounts", list_accounts)
     app.add_route("POST", "/api/accounts", create_account)
