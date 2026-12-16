@@ -14,6 +14,8 @@ import {
   WifiOff,
   RefreshCw,
   UserCog,
+  Settings2,
+  Archive,
   X,
 } from 'lucide-react';
 import {
@@ -32,6 +34,7 @@ import {
   type SpaceBundle,
   type TransactionItem,
   type UserProfile,
+  type UserSpaceItem,
   type VentureItem,
 } from '../lib/api';
 import { getOutbox } from '../lib/offline';
@@ -46,6 +49,7 @@ import { MoneyDateView } from './MoneyDateView';
 import { AddEntryModal } from './AddEntryModal';
 import { ProfileModal } from './ProfileModal';
 import { FundPartnerModal } from './FundPartnerModal';
+import { SpaceLifecycleModal } from './SpaceLifecycleModal';
 
 type TabId = 'overview' | 'ledger' | 'budgets' | 'bills' | 'goals' | 'ventures' | 'quests' | 'money-date';
 
@@ -63,11 +67,21 @@ const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof Tent }> = [
 export function MissionControlShell({
   user,
   bundle,
+  spaces,
   onUserUpdated,
+  onSwitchSpace,
+  onOpenNewSpace,
+  onSpaceUpdated,
+  onSpaceLeftOrDeleted,
 }: {
   user: UserProfile;
   bundle: SpaceBundle;
+  spaces: UserSpaceItem[];
   onUserUpdated: (u: UserProfile) => void;
+  onSwitchSpace: (spaceId: string) => Promise<void>;
+  onOpenNewSpace: () => void;
+  onSpaceUpdated: (bundle: SpaceBundle) => void;
+  onSpaceLeftOrDeleted: (nextActiveSpaceId: string | null) => void;
 }) {
   const { space, members } = bundle;
   const currentMember = members.find((m) => m.user_id === user.id);
@@ -88,6 +102,7 @@ export function MissionControlShell({
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showSpaceModal, setShowSpaceModal] = useState(false);
   const [fundTarget, setFundTarget] = useState<{ userId: string; name: string } | null>(null);
   const [showMoreDrawer, setShowMoreDrawer] = useState(false);
   const [isOnline, setIsOnline] = useState(() =>
@@ -132,7 +147,7 @@ export function MissionControlShell({
       setKudos(kRes.kudos);
       setCloseout(cRes.closeout);
     },
-    [monthKey, showToast],
+    [monthKey, space.id, showToast],
   );
 
   const handleSyncNow = useCallback(async () => {
@@ -176,7 +191,31 @@ export function MissionControlShell({
           <div className="text-xs uppercase tracking-widest text-[#D49A56] font-semibold">
             TanDem · Adventure
           </div>
-          <div className="text-lg font-bold tracking-tight mt-0.5">{space.name}</div>
+          <div className="mt-1.5 space-y-1.5">
+            <select
+              aria-label="Switch Basecamp"
+              value={space.id}
+              onChange={(e) => {
+                if (e.target.value === '__new__') {
+                  onOpenNewSpace();
+                } else if (e.target.value !== space.id) {
+                  onSwitchSpace(e.target.value);
+                }
+              }}
+              className="w-full px-2.5 py-2 rounded-xl bg-[#141311] border border-[#2E2A24] text-sm font-bold tracking-tight text-[#F4EFE6] focus:outline-none focus:border-[#72B58F]"
+            >
+              {(spaces.length > 0
+                ? spaces
+                : [{ id: space.id, name: space.name, status: space.status ?? 'active' }]
+              ).map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                  {s.status === 'closed' ? ' (Closed)' : ''}
+                </option>
+              ))}
+              <option value="__new__">+ New / Join Basecamp</option>
+            </select>
+          </div>
           <div className="flex items-center gap-1.5 mt-2">
             {members.map((m) => (
               <span
@@ -230,6 +269,14 @@ export function MissionControlShell({
             <UserCog className="h-3.5 w-3.5 text-[#D49A56]" />
             Edit Profile &amp; Look
           </button>
+          <button
+            type="button"
+            onClick={() => setShowSpaceModal(true)}
+            className="w-full py-2 px-3 rounded-xl bg-[#24211D] border border-[#2E2A24] text-[#F4EFE6] text-xs font-medium flex items-center gap-2"
+          >
+            <Settings2 className="h-3.5 w-3.5 text-[#72B58F]" />
+            Manage Basecamp
+          </button>
         </div>
       </aside>
 
@@ -275,8 +322,9 @@ export function MissionControlShell({
 
             <button
               type="button"
+              disabled={space.status === 'closed'}
               onClick={() => setShowAddModal(true)}
-              className="hidden md:flex px-4 py-2 rounded-xl bg-[#5E9E7A] hover:bg-[#6FB08B] text-[#141311] text-xs font-semibold items-center gap-1.5 transition"
+              className="hidden md:flex px-4 py-2 rounded-xl bg-[#5E9E7A] hover:bg-[#6FB08B] disabled:opacity-40 text-[#141311] text-xs font-semibold items-center gap-1.5 transition"
             >
               <Plus className="h-3.5 w-3.5" />
               Quick Log
@@ -285,6 +333,32 @@ export function MissionControlShell({
         </header>
 
         <div className="p-4 sm:p-6 max-w-6xl w-full mx-auto">
+          {space.status === 'closed' && (
+            <div className="mb-4 p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/30 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 text-sky-200">
+                <Archive className="h-4 w-4 shrink-0" />
+                <span>
+                  This Basecamp is closed (read-only). You can export CSV, switch Basecamps, or
+                  permanently delete it.
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href="/api/transactions/export.csv"
+                  className="px-3 py-1.5 rounded-lg bg-[#1C1A17] border border-[#2E2A24] text-[#F4EFE6] font-medium"
+                >
+                  Export CSV
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setShowSpaceModal(true)}
+                  className="px-3 py-1.5 rounded-lg bg-sky-500 text-[#141311] font-semibold"
+                >
+                  Manage
+                </button>
+              </div>
+            </div>
+          )}
           {!overview ? (
             <div className="py-16 text-center text-xs text-[#A39B8F]">
               Lighting the campfire...
@@ -389,8 +463,9 @@ export function MissionControlShell({
           <button
             type="button"
             aria-label="Quick Log"
+            disabled={space.status === 'closed'}
             onClick={() => setShowAddModal(true)}
-            className="-mt-5 h-12 w-12 rounded-full bg-[#5E9E7A] text-[#141311] shadow-md flex items-center justify-center"
+            className="-mt-5 h-12 w-12 rounded-full bg-[#5E9E7A] disabled:opacity-40 text-[#141311] shadow-md flex items-center justify-center"
           >
             <Plus className="h-6 w-6" />
           </button>
@@ -459,6 +534,43 @@ export function MissionControlShell({
                 <UserCog className="h-4 w-4 text-[#D49A56] shrink-0" />
                 Profile &amp; Look
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMoreDrawer(false);
+                  setShowSpaceModal(true);
+                }}
+                className="p-3.5 rounded-xl bg-[#24211D] border border-[#38332C] flex items-center gap-2.5 text-xs font-medium text-left"
+              >
+                <Settings2 className="h-4 w-4 text-[#72B58F] shrink-0" />
+                Manage Basecamp
+              </button>
+            </div>
+            <div className="pt-2 border-t border-[#2E2A24]">
+              <label className="block text-[11px] text-[#A39B8F] mb-1">Switch Basecamp</label>
+              <select
+                value={space.id}
+                onChange={(e) => {
+                  setShowMoreDrawer(false);
+                  if (e.target.value === '__new__') {
+                    onOpenNewSpace();
+                  } else if (e.target.value !== space.id) {
+                    onSwitchSpace(e.target.value);
+                  }
+                }}
+                className="w-full px-3 py-2.5 rounded-xl bg-[#141311] border border-[#2E2A24] text-xs font-semibold text-[#F4EFE6]"
+              >
+                {(spaces.length > 0
+                  ? spaces
+                  : [{ id: space.id, name: space.name, status: space.status ?? 'active' }]
+                ).map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                    {s.status === 'closed' ? ' (Closed)' : ''}
+                  </option>
+                ))}
+                <option value="__new__">+ New / Join Basecamp</option>
+              </select>
             </div>
           </div>
         </div>
@@ -506,6 +618,16 @@ export function MissionControlShell({
           targetName={fundTarget.name}
           onClose={() => setFundTarget(null)}
           onSaved={(msg) => refreshData(msg)}
+        />
+      )}
+
+      {showSpaceModal && (
+        <SpaceLifecycleModal
+          space={space}
+          poolRole={currentMember?.pool_role ?? 'contributor'}
+          onClose={() => setShowSpaceModal(false)}
+          onSpaceUpdated={onSpaceUpdated}
+          onSpaceLeftOrDeleted={onSpaceLeftOrDeleted}
         />
       )}
     </div>
