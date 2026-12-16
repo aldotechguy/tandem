@@ -1,13 +1,28 @@
-import { useEffect, useState } from 'react';
-import { api, type SpaceBundle, type UserProfile } from './lib/api';
+import { useCallback, useEffect, useState } from 'react';
+import { api, type SpaceBundle, type UserProfile, type UserSpaceItem } from './lib/api';
 import { PairingOnboarding } from './components/PairingOnboarding';
 import { MissionControlShell } from './components/MissionControlShell';
 
 export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [spaces, setSpaces] = useState<UserSpaceItem[]>([]);
   const [bundle, setBundle] = useState<SpaceBundle | null>(null);
+  const [creatingAnotherSpace, setCreatingAnotherSpace] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const reloadSession = useCallback(async () => {
+    const me = await api.getMe();
+    setUser(me);
+    setSpaces(me.spaces ?? []);
+    document.documentElement.setAttribute('data-theme', me.gender_theme ?? 'neutral');
+    if (me.active_space_id) {
+      const current = await api.getCurrentSpace();
+      setBundle(current);
+    } else {
+      setBundle(null);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -16,6 +31,7 @@ export default function App() {
         const me = await api.getMe();
         if (!active) return;
         setUser(me);
+        setSpaces(me.spaces ?? []);
         document.documentElement.setAttribute('data-theme', me.gender_theme ?? 'neutral');
         if (me.active_space_id) {
           const current = await api.getCurrentSpace();
@@ -32,6 +48,22 @@ export default function App() {
       active = false;
     };
   }, []);
+
+  async function handleSwitchSpace(spaceId: string) {
+    const nextBundle = await api.activateSpace(spaceId);
+    setBundle(nextBundle);
+    const listRes = await api.getSpaces();
+    setSpaces(listRes.spaces);
+  }
+
+  async function handleSpaceLeftOrDeleted(nextActiveSpaceId: string | null) {
+    if (nextActiveSpaceId) {
+      await reloadSession();
+    } else {
+      setBundle(null);
+      setSpaces([]);
+    }
+  }
 
   if (loading) {
     return (
@@ -52,15 +84,35 @@ export default function App() {
     );
   }
 
-  if (!bundle) {
-    return <PairingOnboarding userEmail={user.email} onPaired={setBundle} />;
+  if (!bundle || creatingAnotherSpace) {
+    return (
+      <PairingOnboarding
+        userEmail={user.email}
+        onCancel={bundle ? () => setCreatingAnotherSpace(false) : undefined}
+        onPaired={async (newBundle) => {
+          setBundle(newBundle);
+          setCreatingAnotherSpace(false);
+          const listRes = await api.getSpaces();
+          setSpaces(listRes.spaces);
+        }}
+      />
+    );
   }
 
   return (
     <MissionControlShell
       user={user}
       bundle={bundle}
+      spaces={spaces}
       onUserUpdated={(updated) => setUser(updated)}
+      onSwitchSpace={handleSwitchSpace}
+      onOpenNewSpace={() => setCreatingAnotherSpace(true)}
+      onSpaceUpdated={async (updatedBundle) => {
+        setBundle(updatedBundle);
+        const listRes = await api.getSpaces();
+        setSpaces(listRes.spaces);
+      }}
+      onSpaceLeftOrDeleted={handleSpaceLeftOrDeleted}
     />
   );
 }

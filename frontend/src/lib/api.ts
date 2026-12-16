@@ -19,12 +19,22 @@ export type TransactionType =
   | 'venture_capital'
   | 'venture_return';
 
+export interface UserSpaceItem {
+  id: string;
+  name: string;
+  currency: CurrencyCode;
+  status: 'active' | 'closed';
+  member_count: number;
+  pool_role: PoolRole;
+}
+
 export interface UserProfile {
   id: string;
   email: string;
   display_name: string;
   active_space_id: string | null;
   gender_theme?: GenderTheme;
+  spaces?: UserSpaceItem[];
 }
 
 export interface Space {
@@ -36,6 +46,8 @@ export interface Space {
   active_streak_days: number;
   invite_code: string;
   member_count: number;
+  status?: 'active' | 'closed';
+  closed_at?: string | null;
 }
 
 export interface Member {
@@ -525,4 +537,23 @@ export const api = {
     apiFetch<{ closeout: CloseoutData }>('/api/closeouts', { method: 'POST', body: JSON.stringify(body) }),
   getAuditLogs: (limit = 50) =>
     cachedGet<{ audit_logs: AuditLogItem[] }>('audit_logs', `/api/audit-logs?limit=${limit}`),
+  getSpaces: () => apiFetch<{ spaces: UserSpaceItem[] }>('/api/spaces'),
+  activateSpace: (spaceId: string) =>
+    apiFetch<SpaceBundle>(`/api/spaces/${encodeURIComponent(spaceId)}/activate`, {
+      method: 'POST',
+    }),
+  exitSpace: () =>
+    apiFetch<{ exited_space_id: string; active_space_id: string | null }>(
+      '/api/spaces/current/exit',
+      { method: 'POST' },
+    ),
+  closeSpace: () => apiFetch<SpaceBundle>('/api/spaces/current/close', { method: 'POST' }),
+  deleteSpace: (confirmName: string) =>
+    apiFetch<{ deleted_space_id: string; active_space_id: string | null }>(
+      '/api/spaces/current',
+      {
+        method: 'DELETE',
+        body: JSON.stringify({ confirm_name: confirmName }),
+      },
+    ),
 };
