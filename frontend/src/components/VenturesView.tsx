@@ -8,10 +8,18 @@ interface Props {
   ventures: VentureItem[];
   portfolio: PortfolioSummary;
   accounts: Account[];
+  currentUserId?: string;
   onRefresh: () => void;
 }
 
-export function VenturesView({ monthKey, ventures, portfolio, accounts, onRefresh }: Props) {
+export function VenturesView({
+  monthKey,
+  ventures,
+  portfolio,
+  accounts,
+  currentUserId,
+  onRefresh,
+}: Props) {
   const [name, setName] = useState('');
   const [ventureType, setVentureType] = useState('Agribusiness');
   const [currency, setCurrency] = useState<CurrencyCode>('NGN');
@@ -82,17 +90,19 @@ export function VenturesView({ monthKey, ventures, portfolio, accounts, onRefres
                     </div>
                     <div className="text-[#A39B8F]">{v.metrics.payback_pct}% payback</div>
                   </div>
-                  <button
-                    type="button"
-                    aria-label={`Delete ${v.name}`}
-                    onClick={async () => {
-                      await api.deleteVenture(v.id);
-                      onRefresh();
-                    }}
-                    className="p-1 text-[#A39B8F] hover:text-[#D97575]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  {(!v.created_by_uid || !currentUserId || v.created_by_uid === currentUserId) && (
+                    <button
+                      type="button"
+                      aria-label={`Delete ${v.name}`}
+                      onClick={async () => {
+                        await api.deleteVenture(v.id);
+                        onRefresh();
+                      }}
+                      className="p-1 text-[#A39B8F] hover:text-[#D97575]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
 

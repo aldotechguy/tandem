@@ -6,10 +6,11 @@ import { formatCurrency, parseMajorToCents, type CurrencyCode } from '../lib/cur
 interface Props {
   currency: CurrencyCode;
   budgets: BudgetItem[];
+  currentUserId?: string;
   onBudgetCreated: (toast?: string) => void;
 }
 
-export function BudgetsView({ currency, budgets, onBudgetCreated }: Props) {
+export function BudgetsView({ currency, budgets, currentUserId, onBudgetCreated }: Props) {
   const [name, setName] = useState('');
   const [bucket, setBucket] = useState<BucketType>('needs');
   const [cap, setCap] = useState('');
@@ -145,25 +146,29 @@ export function BudgetsView({ currency, budgets, onBudgetCreated }: Props) {
                   >
                     {badge}
                   </span>
-                  <button
-                    type="button"
-                    aria-label={`Edit ${b.name}`}
-                    onClick={() => startEdit(b)}
-                    className="p-1 text-[#A39B8F] hover:text-[#F4EFE6]"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Archive ${b.name}`}
-                    onClick={async () => {
-                      await api.deleteBudget(b.id);
-                      onBudgetCreated('Supply Pack archived & Unassigned updated!');
-                    }}
-                    className="p-1 text-[#A39B8F] hover:text-[#D97575]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  {(!b.created_by_uid || !currentUserId || b.created_by_uid === currentUserId) && (
+                    <>
+                      <button
+                        type="button"
+                        aria-label={`Edit ${b.name}`}
+                        onClick={() => startEdit(b)}
+                        className="p-1 text-[#A39B8F] hover:text-[#F4EFE6]"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Archive ${b.name}`}
+                        onClick={async () => {
+                          await api.deleteBudget(b.id);
+                          onBudgetCreated('Supply Pack archived & Unassigned updated!');
+                        }}
+                        className="p-1 text-[#A39B8F] hover:text-[#D97575]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
               <div className="h-2 rounded-full bg-[#141311] overflow-hidden">

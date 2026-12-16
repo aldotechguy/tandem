@@ -28,6 +28,7 @@ describe('EditEntryModal', () => {
 
     expect(screen.getByDisplayValue('Shoprite Groceries')).toBeInTheDocument();
     expect(screen.getByDisplayValue('45000.00')).toBeInTheDocument();
+    expect(screen.getByLabelText('Edit entry date')).toHaveValue('2026-12-15');
     fireEvent.click(screen.getByRole('button', { name: /Delete entry/i }));
     expect(screen.getByRole('button', { name: /Confirm Delete/i })).toBeInTheDocument();
   });

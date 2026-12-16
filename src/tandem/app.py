@@ -150,6 +150,43 @@ def create_app(
         )
         return xp
 
+    async def _record_audit(
+        space_id: str,
+        user: dict,
+        entity_type: str,
+        entity_id: str,
+        action: str,
+        summary: str,
+        before: dict | None = None,
+        after: dict | None = None,
+    ) -> None:
+        await db.execute(
+            """
+            INSERT INTO audit_logs (
+                id, space_id, actor_uid, actor_name, entity_type, entity_id,
+                action, summary, before_json, after_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(uuid.uuid4()),
+                space_id,
+                user["id"],
+                user["display_name"],
+                entity_type,
+                entity_id,
+                action,
+                summary,
+                json.dumps(before) if before is not None else None,
+                json.dumps(after) if after is not None else None,
+                _now_iso(),
+            ),
+        )
+
+    def _require_creator(record: dict, user: dict, field: str = "created_by_uid") -> None:
+        owner = record.get(field)
+        if owner and owner != user["id"]:
+            raise APIError(403, "Only the creator can edit or delete this record")
+
     # --- Health & Identity ---
     async def health(_req: RequestContext) -> ResponsePayload:
         return json_response({"status": "ok", "service": "tandem-mission-control"})
@@ -551,12 +588,19 @@ def create_app(
             """
             INSERT INTO budgets (
                 id, space_id, name, bucket, monthly_cap_cents,
-                is_allowance, sort_order, is_archived
-            ) VALUES (?, ?, ?, ?, ?, ?, 99, 0)
+                is_allowance, sort_order, is_archived, created_by_uid
+            ) VALUES (?, ?, ?, ?, ?, ?, 99, 0, ?)
             """,
-            (budget_id, space_id, name, bucket, monthly_cap_cents, 1 if is_allowance else 0),
+            (
+                budget_id, space_id, name, bucket, monthly_cap_cents,
+                1 if is_allowance else 0, user["id"],
+            ),
         )
         budget = await db.fetch_one("SELECT * FROM budgets WHERE id = ?", (budget_id,))
+        await _record_audit(
+            space_id, user, "budget", budget_id, "create",
+            f"Created Supply Pack: {name}", after=budget,
+        )
         return json_response({"budget": budget}, status_code=201)
 
     async def update_budget(req: RequestContext) -> ResponsePayload:
@@ -569,6 +613,7 @@ def create_app(
         )
         if existing is None:
             raise APIError(404, "Supply Pack not found")
+        _require_creator(existing, user)
         data = req.json()
         name = (
             require_str(data, "name", min_len=1, max_len=60).strip()
@@ -590,6 +635,10 @@ def create_app(
             (name, bucket, cap, budget_id),
         )
         updated = await db.fetch_one("SELECT * FROM budgets WHERE id = ?", (budget_id,))
+        await _record_audit(
+            space_id, user, "budget", budget_id, "update",
+            f"Updated Supply Pack: {name}", before=existing, after=updated,
+        )
         return json_response({"budget": updated})
 
     async def delete_budget(req: RequestContext) -> ResponsePayload:
@@ -602,7 +651,12 @@ def create_app(
         )
         if existing is None:
             raise APIError(404, "Supply Pack not found")
+        _require_creator(existing, user)
         await db.execute("UPDATE budgets SET is_archived = 1 WHERE id = ?", (budget_id,))
+        await _record_audit(
+            space_id, user, "budget", budget_id, "delete",
+            f"Archived Supply Pack: {existing['name']}", before=existing,
+        )
         return json_response({"deleted": True, "id": budget_id})
 
     async def list_transactions(req: RequestContext) -> ResponsePayload:
@@ -642,7 +696,10 @@ def create_app(
         account_id = optional_str(data, "account_id")
         paid_out_of_pocket = require_bool(data, "paid_out_of_pocket", default=False)
         month_key = require_month_key(data, "month_key")
-        occurred_at = optional_str(data, "occurred_at") or _now_iso()
+        raw_occurred = optional_str(data, "occurred_at")
+        occurred_at = raw_occurred or _now_iso()
+        if raw_occurred and len(raw_occurred) >= 7 and raw_occurred[4] == "-":
+            month_key = raw_occurred[:7]
         notes = require_str(data, "notes", default="", max_len=500)
 
         tx_id = str(uuid.uuid4())
@@ -680,6 +737,10 @@ def create_app(
             )
         await _award_xp_and_streak(space_id, user["id"], tx_type)
         tx = await db.fetch_one("SELECT * FROM transactions WHERE id = ?", (tx_id,))
+        await _record_audit(
+            space_id, user, "transaction", tx_id, "create",
+            f"Logged {tx_type}: {title}", after=tx,
+        )
         return json_response({"transaction": tx}, status_code=201)
 
     async def _tx_cascade(tx: dict, space_id: str, direction: int, now: str) -> None:
@@ -756,6 +817,7 @@ def create_app(
         )
         if old_tx is None:
             raise APIError(404, "Transaction not found")
+        _require_creator(old_tx, user, field="actor_uid")
 
         data = req.json()
         new_amount = (
@@ -778,11 +840,18 @@ def create_app(
             if "account_id" in data
             else old_tx.get("account_id")
         )
+        new_occurred = (
+            optional_str(data, "occurred_at") or old_tx["occurred_at"]
+            if "occurred_at" in data
+            else old_tx["occurred_at"]
+        )
         new_month = (
             require_month_key(data, "month_key")
             if data.get("month_key") is not None
             else old_tx["month_key"]
         )
+        if "occurred_at" in data and len(new_occurred) >= 7 and new_occurred[4] == "-":
+            new_month = new_occurred[:7]
         new_notes = (
             require_str(data, "notes", default="", max_len=500)
             if "notes" in data
@@ -795,13 +864,17 @@ def create_app(
         await db.execute(
             """
             UPDATE transactions SET amount_cents = ?, title = ?, category_id = ?,
-            account_id = ?, month_key = ?, notes = ? WHERE id = ?
+            account_id = ?, occurred_at = ?, month_key = ?, notes = ? WHERE id = ?
             """,
-            (new_amount, new_title, new_cat, new_acct, new_month, new_notes, tx_id),
+            (new_amount, new_title, new_cat, new_acct, new_occurred, new_month, new_notes, tx_id),
         )
         new_tx = await db.fetch_one("SELECT * FROM transactions WHERE id = ?", (tx_id,))
         assert new_tx is not None
         await _tx_cascade(new_tx, space_id, 1, now)
+        await _record_audit(
+            space_id, user, "transaction", tx_id, "update",
+            f"Edited entry: {new_title}", before=old_tx, after=new_tx,
+        )
         return json_response({"transaction": new_tx})
 
     async def delete_transaction(req: RequestContext) -> ResponsePayload:
@@ -814,8 +887,13 @@ def create_app(
         )
         if old_tx is None:
             raise APIError(404, "Transaction not found")
+        _require_creator(old_tx, user, field="actor_uid")
         await _tx_cascade(old_tx, space_id, -1, _now_iso())
         await db.execute("DELETE FROM transactions WHERE id = ?", (tx_id,))
+        await _record_audit(
+            space_id, user, "transaction", tx_id, "delete",
+            f"Deleted entry: {old_tx['title']}", before=old_tx,
+        )
         return json_response({"deleted": True, "id": tx_id})
 
     async def export_transactions_csv(req: RequestContext) -> ResponsePayload:
@@ -1004,15 +1082,19 @@ def create_app(
         await db.execute(
             """
             INSERT INTO bills (
-                id, space_id, title, amount_cents, due_day, category_id, autopay, account_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                id, space_id, title, amount_cents, due_day, category_id,
+                autopay, account_id, created_by_uid
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 bill_id, space_id, title, amount_cents, due_day,
-                category_id, 1 if autopay else 0, account_id,
+                category_id, 1 if autopay else 0, account_id, user["id"],
             ),
         )
         bill = await db.fetch_one("SELECT * FROM bills WHERE id = ?", (bill_id,))
+        await _record_audit(
+            space_id, user, "bill", bill_id, "create", f"Created Bill: {title}", after=bill
+        )
         return json_response({"bill": bill}, status_code=201)
 
     async def pay_bill(req: RequestContext) -> ResponsePayload:
@@ -1069,6 +1151,7 @@ def create_app(
         )
         if existing is None:
             raise APIError(404, "Bill not found")
+        _require_creator(existing, user)
         data = req.json()
         title = (
             require_str(data, "title", min_len=1, max_len=80).strip()
@@ -1096,6 +1179,10 @@ def create_app(
             (title, amount_cents, due_day, acct_id, bill_id),
         )
         updated = await db.fetch_one("SELECT * FROM bills WHERE id = ?", (bill_id,))
+        await _record_audit(
+            space_id, user, "bill", bill_id, "update",
+            f"Updated Bill: {title}", before=existing, after=updated,
+        )
         return json_response({"bill": updated})
 
     async def delete_bill(req: RequestContext) -> ResponsePayload:
@@ -1108,7 +1195,12 @@ def create_app(
         )
         if existing is None:
             raise APIError(404, "Bill not found")
+        _require_creator(existing, user)
         await db.execute("DELETE FROM bills WHERE id = ?", (bill_id,))
+        await _record_audit(
+            space_id, user, "bill", bill_id, "delete",
+            f"Deleted Bill: {existing['title']}", before=existing,
+        )
         return json_response({"deleted": True, "id": bill_id})
 
     # --- Goals ---
@@ -1137,12 +1229,15 @@ def create_app(
             """
             INSERT INTO goals (
                 id, space_id, title, target_cents, current_cents,
-                target_date, monthly_target_cents, status
-            ) VALUES (?, ?, ?, ?, 0, ?, ?, 'active')
+                target_date, monthly_target_cents, status, created_by_uid
+            ) VALUES (?, ?, ?, ?, 0, ?, ?, 'active', ?)
             """,
-            (goal_id, space_id, title, target_cents, target_date, monthly_target_cents),
+            (goal_id, space_id, title, target_cents, target_date, monthly_target_cents, user["id"]),
         )
         goal = await db.fetch_one("SELECT * FROM goals WHERE id = ?", (goal_id,))
+        await _record_audit(
+            space_id, user, "goal", goal_id, "create", f"Created Chest: {title}", after=goal
+        )
         return json_response({"goal": goal}, status_code=201)
 
     async def contribute_goal(req: RequestContext) -> ResponsePayload:
@@ -1203,6 +1298,7 @@ def create_app(
         )
         if existing is None:
             raise APIError(404, "Goal not found")
+        _require_creator(existing, user)
         data = req.json()
         title = (
             require_str(data, "title", min_len=1, max_len=80).strip()
@@ -1226,6 +1322,10 @@ def create_app(
             (title, target_cents, monthly_target_cents, new_status, goal_id),
         )
         updated = await db.fetch_one("SELECT * FROM goals WHERE id = ?", (goal_id,))
+        await _record_audit(
+            space_id, user, "goal", goal_id, "update",
+            f"Updated Chest: {title}", before=existing, after=updated,
+        )
         return json_response({"goal": updated})
 
     async def delete_goal(req: RequestContext) -> ResponsePayload:
@@ -1238,11 +1338,16 @@ def create_app(
         )
         if existing is None:
             raise APIError(404, "Goal not found")
+        _require_creator(existing, user)
         await db.execute(
             "UPDATE transactions SET linked_goal_id = NULL WHERE linked_goal_id = ?",
             (goal_id,),
         )
         await db.execute("DELETE FROM goals WHERE id = ?", (goal_id,))
+        await _record_audit(
+            space_id, user, "goal", goal_id, "delete",
+            f"Deleted Chest: {existing['title']}", before=existing,
+        )
         return json_response({"deleted": True, "id": goal_id})
 
     # --- Debts & Payoff Simulator ---
@@ -1284,16 +1389,19 @@ def create_app(
             INSERT INTO debts (
                 id, space_id, name, lender, debt_type, starting_balance_cents,
                 current_balance_cents, apr_percent, minimum_payment_cents,
-                due_day, owner_type, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                due_day, owner_type, updated_at, created_by_uid
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 debt_id, space_id, name, lender, debt_type, starting_balance_cents,
                 current_balance_cents, apr_percent, minimum_payment_cents,
-                due_day, owner_type, now,
+                due_day, owner_type, now, user["id"],
             ),
         )
         debt = await db.fetch_one("SELECT * FROM debts WHERE id = ?", (debt_id,))
+        await _record_audit(
+            space_id, user, "debt", debt_id, "create", f"Created Debt Boss: {name}", after=debt
+        )
         return json_response({"debt": debt}, status_code=201)
 
     async def pay_debt(req: RequestContext) -> ResponsePayload:
@@ -1355,6 +1463,7 @@ def create_app(
         )
         if existing is None:
             raise APIError(404, "Debt not found")
+        _require_creator(existing, user)
         data = req.json()
         name = (
             require_str(data, "name", min_len=1, max_len=80).strip()
@@ -1382,6 +1491,10 @@ def create_app(
             (name, cur_bal, apr, min_pay, _now_iso(), debt_id),
         )
         updated = await db.fetch_one("SELECT * FROM debts WHERE id = ?", (debt_id,))
+        await _record_audit(
+            space_id, user, "debt", debt_id, "update",
+            f"Updated Debt Boss: {name}", before=existing, after=updated,
+        )
         return json_response({"debt": updated})
 
     async def delete_debt(req: RequestContext) -> ResponsePayload:
@@ -1394,11 +1507,16 @@ def create_app(
         )
         if existing is None:
             raise APIError(404, "Debt not found")
+        _require_creator(existing, user)
         await db.execute(
             "UPDATE transactions SET linked_debt_id = NULL WHERE linked_debt_id = ?",
             (debt_id,),
         )
         await db.execute("DELETE FROM debts WHERE id = ?", (debt_id,))
+        await _record_audit(
+            space_id, user, "debt", debt_id, "delete",
+            f"Deleted Debt Boss: {existing['name']}", before=existing,
+        )
         return json_response({"deleted": True, "id": debt_id})
 
     async def simulate_debts(req: RequestContext) -> ResponsePayload:
@@ -1474,16 +1592,19 @@ def create_app(
             INSERT INTO ventures (
                 id, space_id, name, venture_type, currency, status,
                 invested_cents, realized_return_cents, current_valuation_cents,
-                start_date, target_exit_date, notes, updated_at
-            ) VALUES (?, ?, ?, ?, ?, 'active', 0, 0, 0, ?, ?, ?, ?)
+                start_date, target_exit_date, notes, updated_at, created_by_uid
+            ) VALUES (?, ?, ?, ?, ?, 'active', 0, 0, 0, ?, ?, ?, ?, ?)
             """,
             (
                 v_id, space_id, name, venture_type, currency,
-                start_date, target_exit_date, notes, now,
+                start_date, target_exit_date, notes, now, user["id"],
             ),
         )
         v = await db.fetch_one("SELECT * FROM ventures WHERE id = ?", (v_id,))
         assert v is not None
+        await _record_audit(
+            space_id, user, "venture", v_id, "create", f"Created Expedition: {name}", after=v
+        )
         return json_response({"venture": _enrich_venture(v)}, status_code=201)
 
     async def deploy_venture_capital(req: RequestContext) -> ResponsePayload:
@@ -1611,6 +1732,7 @@ def create_app(
         )
         if existing is None:
             raise APIError(404, "Venture not found")
+        _require_creator(existing, user)
         data = req.json()
         name = (
             require_str(data, "name", min_len=1, max_len=80).strip()
@@ -1634,6 +1756,10 @@ def create_app(
         )
         updated = await db.fetch_one("SELECT * FROM ventures WHERE id = ?", (venture_id,))
         assert updated is not None
+        await _record_audit(
+            space_id, user, "venture", venture_id, "update",
+            f"Updated Expedition: {name}", before=existing, after=updated,
+        )
         return json_response({"venture": _enrich_venture(updated)})
 
     async def delete_venture(req: RequestContext) -> ResponsePayload:
@@ -1646,11 +1772,16 @@ def create_app(
         )
         if existing is None:
             raise APIError(404, "Venture not found")
+        _require_creator(existing, user)
         await db.execute(
             "UPDATE transactions SET linked_venture_id = NULL WHERE linked_venture_id = ?",
             (venture_id,),
         )
         await db.execute("DELETE FROM ventures WHERE id = ?", (venture_id,))
+        await _record_audit(
+            space_id, user, "venture", venture_id, "delete",
+            f"Deleted Expedition: {existing['name']}", before=existing,
+        )
         return json_response({"deleted": True, "id": venture_id})
 
     # --- Gamification, Kudos & Money Date ---
@@ -1827,6 +1958,16 @@ def create_app(
             }
         })
 
+    async def list_audit_logs(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user)
+        limit = min(100, max(1, int(req.query.get("limit", "50") or 50)))
+        rows = await db.fetch_all(
+            "SELECT * FROM audit_logs WHERE space_id = ? ORDER BY created_at DESC LIMIT ?",
+            (space_id, limit),
+        )
+        return json_response({"audit_logs": rows})
+
     # Register all routes (order static routes before parameterized routes)
     app.add_route("GET", "/api/health", health)
     app.add_route("GET", "/api/me", get_me)
@@ -1877,5 +2018,6 @@ def create_app(
     app.add_route("POST", "/api/kudos", send_kudos)
     app.add_route("GET", "/api/closeouts", get_closeout)
     app.add_route("POST", "/api/closeouts", save_closeout)
+    app.add_route("GET", "/api/audit-logs", list_audit_logs)
 
     return app

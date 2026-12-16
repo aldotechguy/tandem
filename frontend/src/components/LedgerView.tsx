@@ -1,6 +1,12 @@
 import { useState } from 'react';
-import { Download, Pencil, Search } from 'lucide-react';
-import { api, type Account, type BudgetItem, type TransactionItem } from '../lib/api';
+import { Download, History, Pencil, Search } from 'lucide-react';
+import {
+  api,
+  type Account,
+  type AuditLogItem,
+  type BudgetItem,
+  type TransactionItem,
+} from '../lib/api';
 import { formatCurrency, type CurrencyCode } from '../lib/currency';
 import { EditEntryModal } from './EditEntryModal';
 
@@ -8,8 +14,10 @@ interface Props {
   currency: CurrencyCode;
   monthKey: string;
   transactions: TransactionItem[];
+  auditLogs?: AuditLogItem[];
   accounts?: Account[];
   budgets?: BudgetItem[];
+  currentUserId?: string;
   onRefresh?: (toast?: string) => void;
 }
 
@@ -17,10 +25,13 @@ export function LedgerView({
   currency,
   monthKey,
   transactions,
+  auditLogs = [],
   accounts = [],
   budgets = [],
+  currentUserId,
   onRefresh,
 }: Props) {
+  const [tab, setTab] = useState<'entries' | 'audit'>('entries');
   const [query, setQuery] = useState('');
   const [filterType, setFilterType] = useState<'all' | 'expense' | 'pool_deposit'>('all');
   const [editingTx, setEditingTx] = useState<TransactionItem | null>(null);
@@ -36,39 +47,85 @@ export function LedgerView({
   return (
     <div className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-6 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="h-4 w-4 text-[#A39B8F] absolute left-3 top-2.5" />
-          <input
-            type="text"
-            placeholder="Search Campfire Log..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            className="w-full bg-[#141311] border border-[#2E2A24] rounded-xl pl-9 pr-3 py-2 text-xs focus:outline-none focus:border-[#5E9E7A]"
-          />
+        <div className="flex items-center gap-2 p-1 bg-[#141311] border border-[#2E2A24] rounded-xl self-start">
+          <button
+            type="button"
+            onClick={() => setTab('entries')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
+              tab === 'entries' ? 'bg-[#24211D] text-[#72B58F]' : 'text-[#A39B8F]'
+            }`}
+          >
+            Entries
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('audit')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 ${
+              tab === 'audit' ? 'bg-[#24211D] text-[#D49A56]' : 'text-[#A39B8F]'
+            }`}
+          >
+            <History className="h-3.5 w-3.5" />
+            Audit Trail ({auditLogs.length})
+          </button>
         </div>
 
-        <div className="flex items-center gap-2">
-          <select
-            value={filterType}
-            onChange={(e) => setFilterType(e.target.value as 'all' | 'expense' | 'pool_deposit')}
-            className="bg-[#141311] border border-[#2E2A24] rounded-xl px-3 py-2 text-xs"
-          >
-            <option value="all">All Types</option>
-            <option value="expense">Expenses</option>
-            <option value="pool_deposit">Pool Deposits</option>
-          </select>
+        {tab === 'entries' && (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="h-4 w-4 text-[#A39B8F] absolute left-3 top-2.5" />
+              <input
+                type="text"
+                placeholder="Search log..."
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className="w-44 bg-[#141311] border border-[#2E2A24] rounded-xl pl-9 pr-3 py-2 text-xs focus:outline-none focus:border-[#5E9E7A]"
+              />
+            </div>
 
-          <a
-            href={api.exportCsvUrl(monthKey)}
-            className="px-3 py-2 rounded-xl bg-[#24211D] border border-[#2E2A24] hover:border-[#5E9E7A]/40 text-xs font-medium flex items-center gap-1.5"
-          >
-            <Download className="h-3.5 w-3.5 text-[#72B58F]" />
-            Export CSV
-          </a>
-        </div>
+            <select
+              value={filterType}
+              onChange={(e) => setFilterType(e.target.value as 'all' | 'expense' | 'pool_deposit')}
+              className="bg-[#141311] border border-[#2E2A24] rounded-xl px-3 py-2 text-xs"
+            >
+              <option value="all">All Types</option>
+              <option value="expense">Expenses</option>
+              <option value="pool_deposit">Pool Deposits</option>
+            </select>
+
+            <a
+              href={api.exportCsvUrl(monthKey)}
+              className="px-3 py-2 rounded-xl bg-[#24211D] border border-[#2E2A24] hover:border-[#5E9E7A]/40 text-xs font-medium flex items-center gap-1.5"
+            >
+              <Download className="h-3.5 w-3.5 text-[#72B58F]" />
+              Export CSV
+            </a>
+          </div>
+        )}
       </div>
 
-      {filtered.length === 0 ? (
+      {tab === 'audit' ? (
+        auditLogs.length === 0 ? (
+          <div className="py-12 text-center text-xs text-[#A39B8F]">
+            No audit events recorded yet.
+          </div>
+        ) : (
+          <div className="divide-y divide-[#2E2A24]">
+            {auditLogs.map((log) => (
+              <div key={log.id} className="py-3 flex items-center justify-between gap-3 text-xs">
+                <div>
+                  <div className="font-medium text-[#F4EFE6]">{log.summary}</div>
+                  <div className="text-[#A39B8F] mt-0.5">
+                    {log.actor_name} · {log.entity_type} · {log.action}
+                  </div>
+                </div>
+                <div className="font-mono-num text-[#A39B8F] shrink-0">
+                  {log.created_at.slice(0, 16).replace('T', ' ')}
+                </div>
+              </div>
+            ))}
+          </div>
+        )
+      ) : filtered.length === 0 ? (
         <div className="py-12 text-center text-xs text-[#A39B8F]">
           No ledger entries for {monthKey} yet. Use &ldquo;Quick Log&rdquo; to log a deposit or
           expense.
@@ -77,6 +134,7 @@ export function LedgerView({
         <div className="divide-y divide-[#2E2A24]">
           {filtered.map((tx) => {
             const isInflow = tx.type === 'pool_deposit' || tx.type === 'venture_return';
+            const canEdit = !tx.actor_uid || !currentUserId || tx.actor_uid === currentUserId;
             return (
               <div key={tx.id} className="py-3 flex items-center justify-between gap-3 text-sm">
                 <div className="min-w-0">
@@ -94,14 +152,16 @@ export function LedgerView({
                     {isInflow ? '+' : '-'}
                     {formatCurrency(tx.amount_cents, currency)}
                   </div>
-                  <button
-                    type="button"
-                    aria-label={`Edit ${tx.title}`}
-                    onClick={() => setEditingTx(tx)}
-                    className="p-1.5 rounded-lg bg-[#24211D] border border-[#2E2A24] text-[#A39B8F] hover:text-[#F4EFE6]"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
+                  {canEdit && (
+                    <button
+                      type="button"
+                      aria-label={`Edit ${tx.title}`}
+                      onClick={() => setEditingTx(tx)}
+                      className="p-1.5 rounded-lg bg-[#24211D] border border-[#2E2A24] text-[#A39B8F] hover:text-[#F4EFE6]"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             );

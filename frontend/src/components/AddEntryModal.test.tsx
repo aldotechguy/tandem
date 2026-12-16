@@ -21,5 +21,9 @@ describe('AddEntryModal Quick-Log Chips', () => {
     fireEvent.click(screen.getByRole('button', { name: /Groceries/i }));
     const titleInput = screen.getByPlaceholderText(/Shoprite Groceries/i) as HTMLInputElement;
     expect(titleInput.value).toBe('Groceries');
+
+    const dateInput = screen.getByLabelText('Entry date') as HTMLInputElement;
+    fireEvent.change(dateInput, { target: { value: '2026-10-05' } });
+    expect(dateInput.value).toBe('2026-10-05');
   });
 });
