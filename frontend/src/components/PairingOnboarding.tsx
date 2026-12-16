@@ -8,9 +8,10 @@ import { api } from '../lib/api';
 interface Props {
   userEmail: string;
   onPaired: (bundle: SpaceBundle) => void;
+  onCancel?: () => void;
 }
 
-export function PairingOnboarding({ userEmail, onPaired }: Props) {
+export function PairingOnboarding({ userEmail, onPaired, onCancel }: Props) {
   const [mode, setMode] = useState<'create' | 'join'>('create');
   const [spaceName, setSpaceName] = useState('');
   const [currency, setCurrency] = useState<CurrencyCode>('NGN');
@@ -68,6 +69,18 @@ export function PairingOnboarding({ userEmail, onPaired }: Props) {
             <Users className="h-5 w-5" />
           </div>
         </div>
+
+        {onCancel && (
+          <div className="mb-4">
+            <button
+              type="button"
+              onClick={onCancel}
+              className="text-xs text-[#A39B8F] hover:text-[#F4EFE6] underline"
+            >
+              ← Back to current Basecamp
+            </button>
+          </div>
+        )}
 
         <p className="text-sm text-[#A39B8F] mb-6">
           Signed in via Cloudflare Access as{' '}
