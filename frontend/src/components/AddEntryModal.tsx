@@ -35,6 +35,7 @@ export function AddEntryModal({
   const [type, setType] = useState<TransactionType>('expense');
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
+  const [occurredDate, setOccurredDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [categoryId, setCategoryId] = useState(budgets[0]?.id ?? '');
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? '');
   const [submitting, setSubmitting] = useState(false);
@@ -68,7 +69,8 @@ export function AddEntryModal({
         title: title.trim(),
         category_id: type === 'expense' ? categoryId || null : null,
         account_id: accountId || null,
-        month_key: monthKey,
+        month_key: occurredDate.slice(0, 7) || monthKey,
+        occurred_at: `${occurredDate}T12:00:00+00:00`,
       });
       onSaved(res.queued ? 'Saved offline · will auto-sync!' : '+10 XP · Entry logged!');
       onClose();
@@ -158,6 +160,17 @@ export function AddEntryModal({
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               className="w-full bg-[#141311] border border-[#2E2A24] rounded-xl px-3.5 py-3 text-base font-mono-num focus:outline-none focus:border-[#5E9E7A]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs text-[#A39B8F] mb-1">Date (Backdate anytime)</label>
+            <input
+              type="date"
+              aria-label="Entry date"
+              value={occurredDate}
+              onChange={(e) => setOccurredDate(e.target.value)}
+              className="w-full bg-[#141311] border border-[#2E2A24] rounded-xl px-3.5 py-2.5 text-sm font-mono-num"
             />
           </div>
 

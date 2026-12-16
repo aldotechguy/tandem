@@ -8,10 +8,18 @@ interface Props {
   monthKey: string;
   bills: BillItem[];
   accounts: Account[];
+  currentUserId?: string;
   onRefresh: (toast?: string) => void;
 }
 
-export function BillsView({ currency, monthKey, bills, accounts, onRefresh }: Props) {
+export function BillsView({
+  currency,
+  monthKey,
+  bills,
+  accounts,
+  currentUserId,
+  onRefresh,
+}: Props) {
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [dueDay, setDueDay] = useState('15');
@@ -110,30 +118,34 @@ export function BillsView({ currency, monthKey, bills, accounts, onRefresh }: Pr
                         {busyId === b.id ? 'Paying...' : 'Mark Paid'}
                       </button>
                     )}
-                    <button
-                      type="button"
-                      aria-label={`Edit ${b.title}`}
-                      onClick={() => {
-                        setEditingId(b.id);
-                        setEditTitle(b.title);
-                        setEditAmount(String(Math.round(b.amount_cents / 100)));
-                        setEditDueDay(String(b.due_day));
-                      }}
-                      className="p-1.5 text-[#A39B8F] hover:text-[#F4EFE6]"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Delete ${b.title}`}
-                      onClick={async () => {
-                        await api.deleteBill(b.id);
-                        onRefresh('Bill deleted & Safe-to-Spend updated!');
-                      }}
-                      className="p-1.5 text-[#A39B8F] hover:text-[#D97575]"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {(!b.created_by_uid || !currentUserId || b.created_by_uid === currentUserId) && (
+                      <>
+                        <button
+                          type="button"
+                          aria-label={`Edit ${b.title}`}
+                          onClick={() => {
+                            setEditingId(b.id);
+                            setEditTitle(b.title);
+                            setEditAmount(String(Math.round(b.amount_cents / 100)));
+                            setEditDueDay(String(b.due_day));
+                          }}
+                          className="p-1.5 text-[#A39B8F] hover:text-[#F4EFE6]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete ${b.title}`}
+                          onClick={async () => {
+                            await api.deleteBill(b.id);
+                            onRefresh('Bill deleted & Safe-to-Spend updated!');
+                          }}
+                          className="p-1.5 text-[#A39B8F] hover:text-[#D97575]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </>
+                    )}
                   </div>
                   {editingId === b.id && (
                     <div className="w-full flex flex-wrap gap-2 pt-2">

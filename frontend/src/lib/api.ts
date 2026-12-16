@@ -71,6 +71,7 @@ export interface BudgetItem {
   monthly_cap_cents: number;
   spent_cents?: number;
   status?: 'under_cap' | 'approaching_cap' | 'over_cap';
+  created_by_uid?: string | null;
 }
 
 export interface TransactionItem {
@@ -81,6 +82,7 @@ export interface TransactionItem {
   title: string;
   category_id: string | null;
   account_id: string | null;
+  actor_uid?: string;
   month_key: string;
   occurred_at: string;
   notes: string;
@@ -128,6 +130,7 @@ export interface BillItem {
   autopay: number;
   last_paid_month_key: string | null;
   account_id: string | null;
+  created_by_uid?: string | null;
 }
 
 export interface GoalItem {
@@ -137,6 +140,7 @@ export interface GoalItem {
   current_cents: number;
   monthly_target_cents: number;
   status: string;
+  created_by_uid?: string | null;
 }
 
 export interface DebtItem {
@@ -149,6 +153,7 @@ export interface DebtItem {
   minimum_payment_cents: number;
   due_day: number;
   owner_type: 'shared' | 'partner_a' | 'partner_b';
+  created_by_uid?: string | null;
 }
 
 export interface DebtSimulation {
@@ -176,6 +181,18 @@ export interface VentureItem {
   current_valuation_cents: number;
   start_date: string;
   metrics: VentureMetrics;
+  created_by_uid?: string | null;
+}
+
+export interface AuditLogItem {
+  id: string;
+  actor_uid: string;
+  actor_name: string;
+  entity_type: string;
+  entity_id: string;
+  action: 'create' | 'update' | 'delete';
+  summary: string;
+  created_at: string;
 }
 
 export interface PortfolioSummary {
@@ -361,6 +378,7 @@ export const api = {
     category_id?: string | null;
     account_id?: string | null;
     month_key: string;
+    occurred_at?: string;
     notes?: string;
   }) => queuedPost<{ transaction: TransactionItem }>('/api/transactions', body, body.title),
   updateTransaction: (
@@ -371,6 +389,7 @@ export const api = {
       category_id?: string | null;
       account_id?: string | null;
       month_key?: string;
+      occurred_at?: string;
     },
   ) =>
     apiFetch<{ transaction: TransactionItem }>(`/api/transactions/${txId}`, {
@@ -504,4 +523,6 @@ export const api = {
     apiFetch<{ closeout: CloseoutData }>(`/api/closeouts?month=${encodeURIComponent(month)}`),
   saveCloseout: (body: CloseoutData) =>
     apiFetch<{ closeout: CloseoutData }>('/api/closeouts', { method: 'POST', body: JSON.stringify(body) }),
+  getAuditLogs: (limit = 50) =>
+    cachedGet<{ audit_logs: AuditLogItem[] }>('audit_logs', `/api/audit-logs?limit=${limit}`),
 };
