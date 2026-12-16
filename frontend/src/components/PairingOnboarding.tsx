@@ -1,41 +1,72 @@
 import { useState } from 'react';
-import { ShieldCheck, Users, Sparkles, ArrowRight } from 'lucide-react';
+import { ShieldCheck, Users, Sparkles, ArrowRight, Palette } from 'lucide-react';
 import type { CurrencyCode } from '../lib/currency';
 import { formatCurrency, parseMajorToCents } from '../lib/currency';
-import type { PoolRole, SpaceBundle } from '../lib/api';
+import type { GenderTheme, PoolRole, SpaceBundle, UserProfile } from '../lib/api';
 import { api } from '../lib/api';
+import { THEME_OPTIONS } from './ProfileModal';
 
 interface Props {
   userEmail: string;
+  user?: UserProfile;
   onPaired: (bundle: SpaceBundle) => void;
+  onUserUpdated?: (u: UserProfile) => void;
   onCancel?: () => void;
 }
 
-export function PairingOnboarding({ userEmail, onPaired, onCancel }: Props) {
+export function PairingOnboarding({
+  userEmail,
+  user,
+  onPaired,
+  onUserUpdated,
+  onCancel,
+}: Props) {
   const [mode, setMode] = useState<'create' | 'join'>('create');
   const [spaceName, setSpaceName] = useState('');
   const [currency, setCurrency] = useState<CurrencyCode>('NGN');
-  const [poolTarget, setPoolTarget] = useState('850000');
+  const [poolTarget, setPoolTarget] = useState('');
+  const [displayName, setDisplayName] = useState(user?.display_name ?? '');
+  const [theme, setTheme] = useState<GenderTheme>(user?.gender_theme ?? 'neutral');
   const [poolRole, setPoolRole] = useState<PoolRole>('contributor');
-  const [allowance, setAllowance] = useState('100000');
+  const [contributionTarget, setContributionTarget] = useState('');
+  const [allowance, setAllowance] = useState('');
   const [inviteCode, setInviteCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  function previewTheme(next: GenderTheme) {
+    setTheme(next);
+    document.documentElement.setAttribute('data-theme', next);
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
     try {
+      const trimmedName = displayName.trim();
+      if (trimmedName || theme !== (user?.gender_theme ?? 'neutral')) {
+        const profRes = await api.updateProfile({
+          ...(trimmedName ? { display_name: trimmedName } : {}),
+          gender_theme: theme,
+        });
+        onUserUpdated?.(profRes.user);
+      }
+
       if (mode === 'create') {
-        const targetCents = parseMajorToCents(poolTarget);
+        const targetCents = parseMajorToCents(poolTarget || '0');
+        const contribCents =
+          poolRole === 'contributor'
+            ? parseMajorToCents(contributionTarget || poolTarget || '0')
+            : 0;
         const bundle = await api.createSpace({
           name: spaceName.trim() || 'Our TanDem Space',
           currency,
           monthly_pool_target_cents: targetCents,
           pool_role: poolRole,
-          monthly_contribution_target_cents: poolRole === 'contributor' ? targetCents : 0,
-          monthly_allowance_cents: poolRole === 'dependent' ? parseMajorToCents(allowance) : 0,
+          monthly_contribution_target_cents: contribCents,
+          monthly_allowance_cents:
+            poolRole === 'dependent' ? parseMajorToCents(allowance || '0') : 0,
         });
         onPaired(bundle);
       } else {
@@ -43,8 +74,9 @@ export function PairingOnboarding({ userEmail, onPaired, onCancel }: Props) {
           invite_code: inviteCode.trim(),
           pool_role: poolRole,
           monthly_contribution_target_cents:
-            poolRole === 'contributor' ? parseMajorToCents(poolTarget) : 0,
-          monthly_allowance_cents: poolRole === 'dependent' ? parseMajorToCents(allowance) : 0,
+            poolRole === 'contributor' ? parseMajorToCents(contributionTarget || '0') : 0,
+          monthly_allowance_cents:
+            poolRole === 'dependent' ? parseMajorToCents(allowance || '0') : 0,
         });
         onPaired(bundle);
       }
@@ -151,6 +183,9 @@ export function PairingOnboarding({ userEmail, onPaired, onCancel }: Props) {
                   </label>
                   <input
                     type="text"
+                    required
+                    aria-label="Monthly Pool Target"
+                    placeholder="e.g. 500000"
                     value={poolTarget}
                     onChange={(e) => setPoolTarget(e.target.value)}
                     className="w-full bg-[#141311] border border-[#2E2A24] rounded-xl px-4 py-2.5 text-sm font-mono-num focus:outline-none focus:border-[#5E9E7A]"
@@ -206,6 +241,76 @@ export function PairingOnboarding({ userEmail, onPaired, onCancel }: Props) {
             </div>
           </div>
 
+          {/* Complete Profile & Theme Choice */}
+          <div className="p-4 rounded-xl bg-[#141311] border border-[#2E2A24] space-y-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#D49A56]">
+              <Palette className="h-3.5 w-3.5" />
+              Your Profile &amp; Personal Look
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#A39B8F] mb-1">
+                Display Name
+              </label>
+              <input
+                type="text"
+                aria-label="Display Name"
+                placeholder="e.g. Tunde"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                className="w-full bg-[#1C1A17] border border-[#2E2A24] rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-[#5E9E7A]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#A39B8F] mb-1.5">
+                Personal Look (Theme)
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {THEME_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => previewTheme(opt.id)}
+                    className={`p-2.5 rounded-xl border text-left transition ${
+                      theme === opt.id
+                        ? 'bg-[#24211D] border-[#D49A56]'
+                        : 'bg-[#1C1A17] border-[#2E2A24] hover:border-[#38332C]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1 mb-1">
+                      <span className="text-xs font-semibold">{opt.label}</span>
+                      <div className="flex gap-1">
+                        {opt.swatches.map((hex) => (
+                          <span
+                            key={hex}
+                            className="h-2.5 w-2.5 rounded-full border border-white/10"
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    <div className="text-[10px] text-[#A39B8F] leading-tight">{opt.subtitle}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {poolRole === 'contributor' && (
+            <div>
+              <label className="block text-xs font-medium text-[#A39B8F] mb-1.5">
+                Your Monthly Contribution Target (optional — defaults to Pool Target)
+              </label>
+              <input
+                type="text"
+                aria-label="Your Monthly Contribution Target"
+                placeholder={poolTarget ? `Defaults to ${poolTarget}` : 'e.g. 500000'}
+                value={contributionTarget}
+                onChange={(e) => setContributionTarget(e.target.value)}
+                className="w-full bg-[#141311] border border-[#2E2A24] rounded-xl px-4 py-2 text-sm font-mono-num focus:outline-none focus:border-[#5E9E7A]"
+              />
+            </div>
+          )}
+
           {poolRole === 'dependent' && (
             <div className="p-4 rounded-xl bg-[#24211D] border border-[#2E2A24]">
               <div className="flex items-center gap-2 text-xs text-[#72B58F] font-medium mb-2">
@@ -215,6 +320,7 @@ export function PairingOnboarding({ userEmail, onPaired, onCancel }: Props) {
               <input
                 type="text"
                 aria-label="Monthly Discretionary Allowance"
+                placeholder="e.g. 50000 (optional)"
                 value={allowance}
                 onChange={(e) => setAllowance(e.target.value)}
                 className="w-full bg-[#141311] border border-[#2E2A24] rounded-xl px-4 py-2 text-sm font-mono-num focus:outline-none focus:border-[#5E9E7A]"

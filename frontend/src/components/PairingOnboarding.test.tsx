@@ -3,12 +3,28 @@ import { describe, expect, it, vi } from 'vitest';
 import { PairingOnboarding } from './PairingOnboarding';
 
 describe('PairingOnboarding', () => {
-  it('renders create space flow with NGN default and role selector', () => {
+  it('renders create space flow with empty pool target, profile editor, and theme choices', () => {
     const onPaired = vi.fn();
-    render(<PairingOnboarding userEmail="tunde@example.com" onPaired={onPaired} />);
+    render(
+      <PairingOnboarding
+        userEmail="tunde@example.com"
+        user={{
+          id: 'u1',
+          email: 'tunde@example.com',
+          display_name: 'Tunde',
+          active_space_id: null,
+          gender_theme: 'neutral',
+        }}
+        onPaired={onPaired}
+      />,
+    );
 
     expect(screen.getByText(/Pair Your Financial Space/i)).toBeInTheDocument();
     expect(screen.getByText(/tunde@example.com/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Monthly Pool Target/i)).toHaveValue('');
+    expect(screen.getByLabelText(/Display Name/i)).toHaveValue('Tunde');
+    expect(screen.getByRole('button', { name: /Masculine/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Feminine/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Launch TanDem Space/i })).toBeInTheDocument();
   });
 

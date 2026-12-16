@@ -88,6 +88,8 @@ export default function App() {
     return (
       <PairingOnboarding
         userEmail={user.email}
+        user={user}
+        onUserUpdated={(updated) => setUser(updated)}
         onCancel={bundle ? () => setCreatingAnotherSpace(false) : undefined}
         onPaired={async (newBundle) => {
           setBundle(newBundle);
