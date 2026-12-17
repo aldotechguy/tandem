@@ -1,4 +1,5 @@
-import { Flame, Trophy } from 'lucide-react';
+import { useState } from 'react';
+import { Check, Copy, Flame, Trophy } from 'lucide-react';
 import { formatCurrency, type CurrencyCode } from '../lib/currency';
 import type { GamificationData, OverviewData } from '../lib/api';
 
@@ -6,10 +7,18 @@ interface Props {
   currency: CurrencyCode;
   overview: OverviewData;
   gamification?: GamificationData | null;
+  inviteCode?: string;
   onFundPartner?: (userId: string, displayName: string) => void;
 }
 
-export function OverviewView({ currency, overview, gamification, onFundPartner }: Props) {
+export function OverviewView({
+  currency,
+  overview,
+  gamification,
+  inviteCode,
+  onFundPartner,
+}: Props) {
+  const [copiedInvite, setCopiedInvite] = useState(false);
   const { burn_rate, bucket_ratio, partner_funding } = overview;
   const paceLabel =
     burn_rate.pace_status === 'over_pace'
@@ -198,6 +207,33 @@ export function OverviewView({ currency, overview, gamification, onFundPartner }
               </div>
             ))}
           </div>
+
+          {inviteCode && (
+            <div className="pt-3 border-t border-[#2E2A24] flex items-center justify-between gap-2 text-xs">
+              <span className="text-[#A39B8F]">Invite Code</span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono-num font-semibold tracking-wider text-[#F4EFE6]">
+                  {inviteCode}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Copy invite code"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(inviteCode);
+                    setCopiedInvite(true);
+                    setTimeout(() => setCopiedInvite(false), 1800);
+                  }}
+                  className="p-1.5 rounded-lg bg-[#24211D] border border-[#38332C] hover:border-[#5E9E7A] text-[#A39B8F] hover:text-[#F4EFE6]"
+                >
+                  {copiedInvite ? (
+                    <Check className="h-3.5 w-3.5 text-[#72B58F]" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

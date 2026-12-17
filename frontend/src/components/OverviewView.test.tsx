@@ -49,9 +49,11 @@ describe('OverviewView', () => {
       ],
     };
 
-    render(<OverviewView currency="NGN" overview={mockOverview} />);
+    render(<OverviewView currency="NGN" overview={mockOverview} inviteCode="TD24XY89" />);
     expect(screen.getByText('₦655,000.00')).toBeInTheDocument();
     expect(screen.getByText(/Steady Camp Pace/i)).toBeInTheDocument();
     expect(screen.getByText(/Dependent · ₦0\.00 target/i)).toBeInTheDocument();
+    expect(screen.getByText('Invite Code')).toBeInTheDocument();
+    expect(screen.getByText('TD24XY89')).toBeInTheDocument();
   });
 });
