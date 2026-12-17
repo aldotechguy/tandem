@@ -227,9 +227,6 @@ export function MissionControlShell({
                 {m.display_name.slice(0, 1).toUpperCase()}
               </span>
             ))}
-            <span className="text-[11px] text-[#A39B8F] ml-1 font-mono-num">
-              Code {space.invite_code}
-            </span>
           </div>
         </div>
 
@@ -369,6 +366,7 @@ export function MissionControlShell({
               currency={space.currency}
               overview={overview}
               gamification={gamification}
+              inviteCode={space.invite_code}
               onFundPartner={(userId, name) => setFundTarget({ userId, name })}
             />
           ) : activeTab === 'ledger' ? (
