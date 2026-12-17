@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Sparkles, X } from 'lucide-react';
 import { api, type Account, type BudgetItem, type TransactionType } from '../lib/api';
 import { parseMajorToCents, type CurrencyCode } from '../lib/currency';
+import { getLocalDateInputValue, localDateToUtcIso } from '../lib/datetime';
 
 interface Props {
   currency: CurrencyCode;
@@ -35,7 +36,7 @@ export function AddEntryModal({
   const [type, setType] = useState<TransactionType>('expense');
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
-  const [occurredDate, setOccurredDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [occurredDate, setOccurredDate] = useState(() => getLocalDateInputValue());
   const [categoryId, setCategoryId] = useState(budgets[0]?.id ?? '');
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? '');
   const [submitting, setSubmitting] = useState(false);
@@ -70,7 +71,7 @@ export function AddEntryModal({
         category_id: type === 'expense' ? categoryId || null : null,
         account_id: accountId || null,
         month_key: occurredDate.slice(0, 7) || monthKey,
-        occurred_at: `${occurredDate}T12:00:00+00:00`,
+        occurred_at: localDateToUtcIso(occurredDate),
       });
       onSaved(res.queued ? 'Saved offline · will auto-sync!' : '+10 XP · Entry logged!');
       onClose();

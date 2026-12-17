@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Flame, Heart, Trophy, CheckCircle2 } from 'lucide-react';
 import { api, type GamificationData, type KudosItem } from '../lib/api';
+import { formatLocalDateTime } from '../lib/datetime';
 
 interface Props {
   monthKey: string;
@@ -169,7 +170,7 @@ export function QuestsView({ monthKey, gamification, kudos, onRefresh }: Props) 
             {kudos.map((k) => (
               <div key={k.id} className="bg-[#24211D] border border-[#38332C] rounded-xl p-3 text-xs">
                 <div className="text-[#F4EFE6]">{k.message}</div>
-                <div className="text-[#A39B8F] mt-1">{k.created_at.slice(0, 10)}</div>
+                <div className="text-[#A39B8F] mt-1">{formatLocalDateTime(k.created_at)}</div>
               </div>
             ))}
           </div>

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Trash2, X } from 'lucide-react';
 import { api, type Account, type BudgetItem, type TransactionItem } from '../lib/api';
 import { parseMajorToCents, type CurrencyCode } from '../lib/currency';
+import { localDateToUtcIso, toLocalDateInputValue } from '../lib/datetime';
 
 interface Props {
   currency: CurrencyCode;
@@ -15,7 +16,7 @@ interface Props {
 export function EditEntryModal({ currency, tx, accounts, budgets, onClose, onSaved }: Props) {
   const [title, setTitle] = useState(tx.title);
   const [amount, setAmount] = useState(() => String((tx.amount_cents / 100).toFixed(2)));
-  const [occurredDate, setOccurredDate] = useState(() => tx.occurred_at.slice(0, 10));
+  const [occurredDate, setOccurredDate] = useState(() => toLocalDateInputValue(tx.occurred_at));
   const [categoryId, setCategoryId] = useState(tx.category_id ?? '');
   const [accountId, setAccountId] = useState(tx.account_id ?? '');
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -37,7 +38,7 @@ export function EditEntryModal({ currency, tx, accounts, budgets, onClose, onSav
         amount_cents: amountCents,
         category_id: tx.type === 'expense' ? categoryId || null : tx.category_id,
         account_id: accountId || null,
-        occurred_at: `${occurredDate}T12:00:00+00:00`,
+        occurred_at: localDateToUtcIso(occurredDate),
       });
       onSaved('Entry updated & balances synced!');
       onClose();

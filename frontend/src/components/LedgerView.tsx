@@ -8,6 +8,7 @@ import {
   type TransactionItem,
 } from '../lib/api';
 import { formatCurrency, type CurrencyCode } from '../lib/currency';
+import { formatLocalDate, formatLocalDateTime } from '../lib/datetime';
 import { EditEntryModal } from './EditEntryModal';
 
 interface Props {
@@ -119,7 +120,7 @@ export function LedgerView({
                   </div>
                 </div>
                 <div className="font-mono-num text-[#A39B8F] shrink-0">
-                  {log.created_at.slice(0, 16).replace('T', ' ')}
+                  {formatLocalDateTime(log.created_at)}
                 </div>
               </div>
             ))}
@@ -140,7 +141,7 @@ export function LedgerView({
                 <div className="min-w-0">
                   <div className="font-medium truncate">{tx.title}</div>
                   <div className="text-xs text-[#A39B8F]">
-                    {tx.type.replace('_', ' ')} · {tx.occurred_at.slice(0, 10)}
+                    {tx.type.replace('_', ' ')} · {formatLocalDate(tx.occurred_at)}
                   </div>
                 </div>
                 <div className="flex items-center gap-2.5 shrink-0">

@@ -50,6 +50,7 @@ import { AddEntryModal } from './AddEntryModal';
 import { ProfileModal } from './ProfileModal';
 import { FundPartnerModal } from './FundPartnerModal';
 import { SpaceLifecycleModal } from './SpaceLifecycleModal';
+import { getLocalMonthKey } from '../lib/datetime';
 
 type TabId = 'overview' | 'ledger' | 'budgets' | 'bills' | 'goals' | 'ventures' | 'quests' | 'money-date';
 
@@ -86,7 +87,7 @@ export function MissionControlShell({
   const { space, members } = bundle;
   const currentMember = members.find((m) => m.user_id === user.id);
   const [activeTab, setActiveTab] = useState<TabId>('overview');
-  const [monthKey, setMonthKey] = useState(() => new Date().toISOString().slice(0, 7));
+  const [monthKey, setMonthKey] = useState(() => getLocalMonthKey());
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
