@@ -151,7 +151,7 @@ export function MissionControlShell({
     [monthKey, space.id, showToast],
   );
 
-  const handleSyncNow = useCallback(async () => {
+  const handleSyncNow = useCallback(async (manual = false) => {
     if (syncing) return;
     setSyncing(true);
     try {
@@ -160,6 +160,8 @@ export function MissionControlShell({
       if (res.synced > 0) {
         showToast(`Synced ${res.synced} offline ${res.synced === 1 ? 'entry' : 'entries'}!`);
         await refreshData();
+      } else if (manual) {
+        await refreshData('Data refreshed!');
       }
     } finally {
       setSyncing(false);
@@ -293,7 +295,7 @@ export function MissionControlShell({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => handleSyncNow()}
+              onClick={() => handleSyncNow(true)}
               className={`px-2.5 py-1.5 rounded-full text-[11px] font-medium flex items-center gap-1.5 border ${
                 !isOnline
                   ? 'bg-[#D49A56]/10 border-[#D49A56]/30 text-[#E0AD6E]'
