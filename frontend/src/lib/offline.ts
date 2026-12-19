@@ -88,3 +88,23 @@ export function newIdempotencyKey(): string {
   }
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
+
+export const ACCESS_LOGOUT_PATH = '/cdn-cgi/access/logout';
+
+/** Remove cached TanDem API payloads and queued offline mutations from localStorage. */
+export function clearLocalSessionData(): void {
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k && (k === OUTBOX_KEY || k.startsWith(CACHE_PREFIX))) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      localStorage.removeItem(k);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}

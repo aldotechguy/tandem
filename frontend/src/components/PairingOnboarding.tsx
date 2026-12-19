@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { ShieldCheck, Users, Sparkles, ArrowRight, Palette } from 'lucide-react';
+import { ShieldCheck, Users, Sparkles, ArrowRight, Palette, LogOut } from 'lucide-react';
 import type { CurrencyCode } from '../lib/currency';
 import { formatCurrency, parseMajorToCents } from '../lib/currency';
 import type { GenderTheme, PoolRole, SpaceBundle, UserProfile } from '../lib/api';
 import { api } from '../lib/api';
+import { ACCESS_LOGOUT_PATH, clearLocalSessionData } from '../lib/offline';
 import { THEME_OPTIONS } from './ProfileModal';
 
 interface Props {
@@ -116,8 +117,22 @@ export function PairingOnboarding({
 
         <p className="text-sm text-[#A39B8F] mb-6">
           Signed in via Cloudflare Access as{' '}
-          <span className="text-[#F4EFE6] font-medium">{userEmail}</span>. Create a shared space or
-          enter your partner&apos;s 8-character invite code.
+          <span className="text-[#F4EFE6] font-medium">{userEmail}</span>.{' '}
+          <button
+            type="button"
+            onClick={() => {
+              clearLocalSessionData();
+              if (typeof window !== 'undefined') {
+                window.location.assign(ACCESS_LOGOUT_PATH);
+              }
+            }}
+            className="inline-flex items-center gap-1 text-xs text-[#D97575] hover:underline ml-1"
+          >
+            <LogOut className="h-3 w-3" />
+            Log Out
+          </button>
+          <br />
+          Create a shared space or enter your partner&apos;s 8-character invite code.
         </p>
 
         <div className="grid grid-cols-2 gap-2 p-1 bg-[#141311] border border-[#2E2A24] rounded-xl mb-6">
