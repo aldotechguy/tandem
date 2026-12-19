@@ -16,6 +16,7 @@ import {
   UserCog,
   Settings2,
   Archive,
+  LogOut,
   X,
 } from 'lucide-react';
 import {
@@ -37,7 +38,7 @@ import {
   type UserSpaceItem,
   type VentureItem,
 } from '../lib/api';
-import { getOutbox } from '../lib/offline';
+import { ACCESS_LOGOUT_PATH, clearLocalSessionData, getOutbox } from '../lib/offline';
 import { OverviewView } from './OverviewView';
 import { LedgerView } from './LedgerView';
 import { BudgetsView } from './BudgetsView';
@@ -50,6 +51,7 @@ import { AddEntryModal } from './AddEntryModal';
 import { ProfileModal } from './ProfileModal';
 import { FundPartnerModal } from './FundPartnerModal';
 import { SpaceLifecycleModal } from './SpaceLifecycleModal';
+import { LogoutConfirmModal } from './LogoutConfirmModal';
 import { getLocalMonthKey } from '../lib/datetime';
 
 type TabId = 'overview' | 'ledger' | 'budgets' | 'bills' | 'goals' | 'ventures' | 'quests' | 'money-date';
@@ -104,6 +106,7 @@ export function MissionControlShell({
   const [showAddModal, setShowAddModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showSpaceModal, setShowSpaceModal] = useState(false);
+  const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [fundTarget, setFundTarget] = useState<{ userId: string; name: string } | null>(null);
   const [showMoreDrawer, setShowMoreDrawer] = useState(false);
   const [isOnline, setIsOnline] = useState(() =>
@@ -167,6 +170,19 @@ export function MissionControlShell({
       setSyncing(false);
     }
   }, [syncing, refreshData, showToast]);
+
+  const handleLogoutClick = useCallback(() => {
+    const pending = getOutbox().length;
+    setQueuedCount(pending);
+    if (pending > 0) {
+      setShowLogoutModal(true);
+      return;
+    }
+    clearLocalSessionData();
+    if (typeof window !== 'undefined') {
+      window.location.assign(ACCESS_LOGOUT_PATH);
+    }
+  }, []);
 
   useEffect(() => {
     refreshData().catch(() => undefined);
@@ -276,6 +292,14 @@ export function MissionControlShell({
           >
             <Settings2 className="h-3.5 w-3.5 text-[#72B58F]" />
             Manage Basecamp
+          </button>
+          <button
+            type="button"
+            onClick={handleLogoutClick}
+            className="w-full py-2 px-3 rounded-xl bg-[#24211D] border border-[#2E2A24] hover:border-[#C95D5D]/50 text-[#D97575] text-xs font-medium flex items-center gap-2"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Log Out
           </button>
         </div>
       </aside>
@@ -546,6 +570,17 @@ export function MissionControlShell({
                 <Settings2 className="h-4 w-4 text-[#72B58F] shrink-0" />
                 Manage Basecamp
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMoreDrawer(false);
+                  handleLogoutClick();
+                }}
+                className="p-3.5 rounded-xl bg-[#24211D] border border-[#C95D5D]/30 flex items-center gap-2.5 text-xs font-medium text-left text-[#D97575] col-span-2"
+              >
+                <LogOut className="h-4 w-4 shrink-0" />
+                Log Out
+              </button>
             </div>
             <div className="pt-2 border-t border-[#2E2A24]">
               <label className="block text-[11px] text-[#A39B8F] mb-1">Switch Basecamp</label>
@@ -629,6 +664,13 @@ export function MissionControlShell({
           onClose={() => setShowSpaceModal(false)}
           onSpaceUpdated={onSpaceUpdated}
           onSpaceLeftOrDeleted={onSpaceLeftOrDeleted}
+        />
+      )}
+
+      {showLogoutModal && (
+        <LogoutConfirmModal
+          pendingCount={queuedCount}
+          onClose={() => setShowLogoutModal(false)}
         />
       )}
     </div>

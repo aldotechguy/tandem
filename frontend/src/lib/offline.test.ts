@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  clearLocalSessionData,
   clearOutbox,
   enqueueOutbox,
   flushOutbox,
@@ -66,5 +67,23 @@ describe('Offline Read Cache & Outbox', () => {
     expect(res.synced).toBe(1);
     expect(res.remaining).toBe(1);
     expect(getOutbox()[0].idempotencyKey).toBe('k2');
+  });
+
+  it('clears TanDem cache and outbox on logout while preserving unrelated keys', () => {
+    writeCache('me', { id: 'u1' });
+    enqueueOutbox({
+      idempotencyKey: 'k3',
+      path: '/api/transactions',
+      method: 'POST',
+      body: { title: 'Fuel' },
+      label: 'Fuel',
+    });
+    localStorage.setItem('unrelated:key', 'keep-me');
+
+    clearLocalSessionData();
+
+    expect(readCache('me')).toBeNull();
+    expect(getOutbox()).toHaveLength(0);
+    expect(localStorage.getItem('unrelated:key')).toBe('keep-me');
   });
 });
