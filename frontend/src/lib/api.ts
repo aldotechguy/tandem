@@ -257,11 +257,20 @@ export interface CloseoutData {
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
+    credentials: 'same-origin',
+    redirect: 'manual',
     headers: {
       'Content-Type': 'application/json',
       ...(init?.headers ?? {}),
     },
   });
+  if (res.type === 'opaqueredirect') {
+    // Cloudflare Access session expired and redirected to login; reload top-level page to re-auth
+    if (typeof window !== 'undefined') {
+      window.location.reload();
+    }
+    throw new Error('Session expired. Reloading to sign in...');
+  }
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
     throw new Error(err.detail || `Request failed (${res.status})`);
