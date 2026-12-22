@@ -20,7 +20,7 @@ const QUICK_CHIPS: Array<{
   categoryHint?: string;
 }> = [
   { label: 'Groceries', type: 'expense', categoryHint: 'grocer' },
-  { label: 'Power & Fuel', type: 'expense', categoryHint: 'power' },
+  { label: 'TFare', type: 'expense', categoryHint: 'transport' },
   { label: 'Date Night', type: 'expense', categoryHint: 'dining' },
   { label: 'Data & Airtime', type: 'expense', categoryHint: 'data' },
   { label: 'Pool Fuel-Up', type: 'pool_deposit' },
