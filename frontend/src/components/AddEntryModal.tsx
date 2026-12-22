@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Sparkles, X } from 'lucide-react';
+import { ClipboardPaste, Sparkles, X } from 'lucide-react';
 import { api, type Account, type BudgetItem, type TransactionType } from '../lib/api';
 import { parseMajorToCents, type CurrencyCode } from '../lib/currency';
 import { getLocalDateInputValue, localDateToUtcIso } from '../lib/datetime';
+import { parseBankAlert } from '../lib/bankAlert';
 
 interface Props {
   currency: CurrencyCode;
@@ -39,8 +40,31 @@ export function AddEntryModal({
   const [occurredDate, setOccurredDate] = useState(() => getLocalDateInputValue());
   const [categoryId, setCategoryId] = useState(budgets[0]?.id ?? '');
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? '');
+  const [showAlertParser, setShowAlertParser] = useState(false);
+  const [alertText, setAlertText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  function handleParseAlert() {
+    setError(null);
+    const parsed = parseBankAlert(alertText);
+    if (!parsed) {
+      setError('Could not find an amount in that bank alert.');
+      return;
+    }
+    setType(parsed.type);
+    setAmount(parsed.amountMajor);
+    setTitle(parsed.title);
+    if (parsed.date) setOccurredDate(parsed.date);
+    if (parsed.categoryHint) {
+      const match = budgets.find((b) =>
+        b.name.toLowerCase().includes(parsed.categoryHint!.toLowerCase()),
+      );
+      if (match) setCategoryId(match.id);
+    }
+    setShowAlertParser(false);
+    setAlertText('');
+  }
 
   function applyChip(chip: (typeof QUICK_CHIPS)[number]) {
     setType(chip.type);
@@ -100,7 +124,7 @@ export function AddEntryModal({
           </button>
         </div>
 
-        <div className="flex flex-wrap gap-2 mb-4">
+        <div className="flex flex-wrap gap-2 mb-3">
           {QUICK_CHIPS.map((chip) => (
             <button
               key={chip.label}
@@ -111,7 +135,35 @@ export function AddEntryModal({
               {chip.label}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => setShowAlertParser((v) => !v)}
+            className="px-3 py-1.5 rounded-full bg-[#D49A56]/10 border border-[#D49A56]/30 text-[#E0AD6E] text-xs font-medium inline-flex items-center gap-1"
+          >
+            <ClipboardPaste className="h-3 w-3" />
+            Paste Alert
+          </button>
         </div>
+
+        {showAlertParser && (
+          <div className="mb-4 p-3 rounded-xl bg-[#141311] border border-[#D49A56]/30 space-y-2">
+            <textarea
+              rows={3}
+              aria-label="Bank alert text"
+              value={alertText}
+              onChange={(e) => setAlertText(e.target.value)}
+              placeholder="Paste debit/credit SMS or email alert..."
+              className="w-full px-3 py-2 rounded-lg bg-[#1C1A17] border border-[#2E2A24] text-xs focus:outline-none focus:border-[#D49A56]"
+            />
+            <button
+              type="button"
+              onClick={handleParseAlert}
+              className="w-full py-2 rounded-lg bg-[#D49A56] text-[#141311] text-xs font-semibold"
+            >
+              Auto-Fill from Alert
+            </button>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-2 gap-2 p-1 bg-[#141311] border border-[#2E2A24] rounded-xl">

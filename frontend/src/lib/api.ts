@@ -42,6 +42,10 @@ export interface Space {
   name: string;
   currency: CurrencyCode;
   monthly_pool_target_cents: number;
+  needs_target_pct?: number;
+  wants_target_pct?: number;
+  future_target_pct?: number;
+  fx_rates_json?: string;
   xp_total: number;
   active_streak_days: number;
   invite_code: string;
@@ -578,6 +582,18 @@ export const api = {
       { method: 'POST' },
     ),
   closeSpace: () => apiFetch<SpaceBundle>('/api/spaces/current/close', { method: 'POST' }),
+  updateSpaceSettings: (body: {
+    name?: string;
+    monthly_pool_target_cents?: number;
+    needs_target_pct?: number;
+    wants_target_pct?: number;
+    future_target_pct?: number;
+    fx_rates?: Record<string, number>;
+  }) =>
+    apiFetch<SpaceBundle>('/api/spaces/current', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
   deleteSpace: (confirmName: string) =>
     apiFetch<{ deleted_space_id: string; active_space_id: string | null }>(
       '/api/spaces/current',
