@@ -1,15 +1,17 @@
 import { useState } from 'react';
-import { Download, History, Paperclip, Pencil, Search } from 'lucide-react';
+import { Download, History, MessageCircle, Paperclip, Pencil, Search } from 'lucide-react';
 import {
   api,
   type Account,
   type AuditLogItem,
   type BudgetItem,
+  type Member,
   type TransactionItem,
 } from '../lib/api';
 import { formatCurrency, type CurrencyCode } from '../lib/currency';
 import { formatLocalDate, formatLocalDateTime } from '../lib/datetime';
 import { EditEntryModal } from './EditEntryModal';
+import { TransactionEngageModal } from './TransactionEngageModal';
 
 interface Props {
   currency: CurrencyCode;
@@ -18,6 +20,7 @@ interface Props {
   auditLogs?: AuditLogItem[];
   accounts?: Account[];
   budgets?: BudgetItem[];
+  members?: Member[];
   currentUserId?: string;
   onRefresh?: (toast?: string) => void;
 }
@@ -29,6 +32,7 @@ export function LedgerView({
   auditLogs = [],
   accounts = [],
   budgets = [],
+  members = [],
   currentUserId,
   onRefresh,
 }: Props) {
@@ -36,6 +40,7 @@ export function LedgerView({
   const [query, setQuery] = useState('');
   const [filterType, setFilterType] = useState<'all' | 'expense' | 'pool_deposit'>('all');
   const [editingTx, setEditingTx] = useState<TransactionItem | null>(null);
+  const [engagingTx, setEngagingTx] = useState<TransactionItem | null>(null);
 
   const filtered = transactions.filter((tx) => {
     if (filterType !== 'all' && tx.type !== filterType) return false;
@@ -154,7 +159,14 @@ export function LedgerView({
                   return (
                     <div
                       key={tx.id}
-                      className="py-3 flex items-center justify-between gap-3 text-sm hover:bg-[#24211D]/40 rounded-lg px-1.5 -mx-1.5 transition"
+                      onClick={() => {
+                        if (canEdit) {
+                          setEditingTx(tx);
+                        } else {
+                          setEngagingTx(tx);
+                        }
+                      }}
+                      className="py-3 flex items-center justify-between gap-3 text-sm hover:bg-[#24211D]/40 rounded-lg px-1.5 -mx-1.5 transition cursor-pointer"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <span
@@ -192,14 +204,29 @@ export function LedgerView({
                           {isInflow ? '+' : '-'}
                           {formatCurrency(tx.amount_cents, currency)}
                         </div>
-                        {canEdit && (
+                        {canEdit ? (
                           <button
                             type="button"
                             aria-label={`Edit ${tx.title}`}
-                            onClick={() => setEditingTx(tx)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setEditingTx(tx);
+                            }}
                             className="p-1.5 rounded-lg bg-[#24211D] border border-[#2E2A24] text-[#A39B8F] hover:text-[#F4EFE6]"
                           >
                             <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            aria-label={`Engage with ${tx.title}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setEngagingTx(tx);
+                            }}
+                            className="p-1.5 rounded-lg bg-[#24211D] border border-[#2E2A24] text-[#D49A56] hover:border-[#D49A56]/50"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
                           </button>
                         )}
                       </div>
@@ -220,6 +247,19 @@ export function LedgerView({
           budgets={budgets}
           onClose={() => setEditingTx(null)}
           onSaved={(msg) => onRefresh?.(msg)}
+        />
+      )}
+
+      {engagingTx && (
+        <TransactionEngageModal
+          currency={currency}
+          tx={engagingTx}
+          currentUserId={currentUserId}
+          members={members}
+          accounts={accounts}
+          budgets={budgets}
+          onClose={() => setEngagingTx(null)}
+          onRefresh={(msg) => onRefresh?.(msg)}
         />
       )}
     </div>
