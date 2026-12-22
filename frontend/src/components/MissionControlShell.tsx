@@ -112,6 +112,7 @@ export function MissionControlShell({
   const [closeout, setCloseout] = useState<CloseoutData | null>(null);
 
   const [showAddModal, setShowAddModal] = useState(false);
+  const [addModalDate, setAddModalDate] = useState<string | undefined>(undefined);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showSpaceModal, setShowSpaceModal] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -424,7 +425,17 @@ export function MissionControlShell({
               gamification={gamification}
               trends={trends}
               inviteCode={space.invite_code}
+              monthKey={monthKey}
+              transactions={transactions}
+              bills={bills}
+              goals={goals}
+              debts={debts}
+              ventures={ventures}
               onFundPartner={(userId, name) => setFundTarget({ userId, name })}
+              onLogForDate={(dateStr) => {
+                setAddModalDate(dateStr);
+                setShowAddModal(true);
+              }}
             />
           ) : activeTab === 'ledger' ? (
             <LedgerView
@@ -657,9 +668,13 @@ export function MissionControlShell({
         <AddEntryModal
           currency={space.currency}
           monthKey={monthKey}
+          initialDate={addModalDate}
           accounts={accounts}
           budgets={overview.budgets}
-          onClose={() => setShowAddModal(false)}
+          onClose={() => {
+            setShowAddModal(false);
+            setAddModalDate(undefined);
+          }}
           onSaved={(msg) => refreshData(msg)}
         />
       )}
