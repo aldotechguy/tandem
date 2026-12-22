@@ -517,6 +517,8 @@ def create_app(
         # Delete in dependency-safe order before removing the space row
         for table in (
             "audit_logs",
+            "transaction_comments",
+            "transaction_reactions",
             "kudos",
             "closeouts",
             "challenges",
@@ -2788,11 +2790,131 @@ def create_app(
         updated = await db.fetch_one("SELECT * FROM transactions WHERE id = ?", (tx_id,))
         return json_response({"transaction": updated})
 
+    allowed_reactions = {"👍", "❤️", "👏", "🤔"}
+
+    async def get_transaction_engagement(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user)
+        tx_id = req.params["tx_id"]
+        tx = await db.fetch_one(
+            "SELECT id FROM transactions WHERE id = ? AND space_id = ?",
+            (tx_id, space_id),
+        )
+        if tx is None:
+            raise APIError(404, "Transaction not found")
+        reactions = await db.fetch_all(
+            "SELECT tx_id, user_id, emoji, created_at FROM transaction_reactions "
+            "WHERE tx_id = ? AND space_id = ?",
+            (tx_id, space_id),
+        )
+        comments = await db.fetch_all(
+            "SELECT id, tx_id, user_id, author_name, body, created_at "
+            "FROM transaction_comments WHERE tx_id = ? AND space_id = ? "
+            "ORDER BY created_at ASC",
+            (tx_id, space_id),
+        )
+        return json_response({"reactions": reactions, "comments": comments})
+
+    async def toggle_transaction_reaction(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user, require_open=True)
+        tx_id = req.params["tx_id"]
+        tx = await db.fetch_one(
+            "SELECT id, title, actor_uid FROM transactions WHERE id = ? AND space_id = ?",
+            (tx_id, space_id),
+        )
+        if tx is None:
+            raise APIError(404, "Transaction not found")
+        data = req.json()
+        emoji = require_str(data, "emoji", min_len=1, max_len=16).strip()
+        if emoji not in allowed_reactions:
+            raise APIError(422, "Unsupported reaction emoji")
+
+        existing = await db.fetch_one(
+            "SELECT emoji FROM transaction_reactions "
+            "WHERE tx_id = ? AND user_id = ? AND emoji = ?",
+            (tx_id, user["id"], emoji),
+        )
+        if existing:
+            await db.execute(
+                "DELETE FROM transaction_reactions WHERE tx_id = ? AND user_id = ? AND emoji = ?",
+                (tx_id, user["id"], emoji),
+            )
+            toggled = "removed"
+        else:
+            await db.execute(
+                "INSERT INTO transaction_reactions (tx_id, space_id, user_id, emoji, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (tx_id, space_id, user["id"], emoji, _now_iso()),
+            )
+            toggled = "added"
+            # In-app notification only to the log creator (no Web Push)
+            if tx.get("actor_uid") and tx["actor_uid"] != user["id"]:
+                await _notify_space_partners(
+                    db,
+                    space_id=space_id,
+                    actor_uid=user["id"],
+                    target_uid=tx["actor_uid"],
+                    title=f"{user['display_name']} reacted {emoji}",
+                    body=f"On your Campfire Log: {tx['title']}",
+                )
+
+        reactions = await db.fetch_all(
+            "SELECT tx_id, user_id, emoji, created_at FROM transaction_reactions "
+            "WHERE tx_id = ? AND space_id = ?",
+            (tx_id, space_id),
+        )
+        return json_response({"toggled": toggled, "reactions": reactions})
+
+    async def add_transaction_comment(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user, require_open=True)
+        tx_id = req.params["tx_id"]
+        tx = await db.fetch_one(
+            "SELECT id, title, actor_uid FROM transactions WHERE id = ? AND space_id = ?",
+            (tx_id, space_id),
+        )
+        if tx is None:
+            raise APIError(404, "Transaction not found")
+        data = req.json()
+        body = require_str(data, "body", min_len=1, max_len=300).strip()
+        if not body:
+            raise APIError(422, "Comment cannot be empty")
+        cid = str(uuid.uuid4())
+        now = _now_iso()
+        await db.execute(
+            """
+            INSERT INTO transaction_comments (
+                id, tx_id, space_id, user_id, author_name, body, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (cid, tx_id, space_id, user["id"], user["display_name"], body, now),
+        )
+        comment = await db.fetch_one(
+            "SELECT id, tx_id, user_id, author_name, body, created_at "
+            "FROM transaction_comments WHERE id = ?",
+            (cid,),
+        )
+        # In-app notification only to the log creator (no Web Push)
+        if tx.get("actor_uid") and tx["actor_uid"] != user["id"]:
+            await _notify_space_partners(
+                db,
+                space_id=space_id,
+                actor_uid=user["id"],
+                target_uid=tx["actor_uid"],
+                title=f"{user['display_name']} commented on {tx['title']}",
+                body=body,
+            )
+        return json_response({"comment": comment}, status_code=201)
+
     app.add_route("PATCH", "/api/transactions/{tx_id}", update_transaction)
     app.add_route("DELETE", "/api/transactions/{tx_id}", delete_transaction)
     app.add_route("POST", "/api/transactions/{tx_id}/receipt", upload_transaction_receipt)
     app.add_route("GET", "/api/transactions/{tx_id}/receipt", get_transaction_receipt)
     app.add_route("DELETE", "/api/transactions/{tx_id}/receipt", delete_transaction_receipt)
+    app.add_route("GET", "/api/transactions/{tx_id}/engagement", get_transaction_engagement)
+    app.add_route("POST", "/api/transactions/{tx_id}/reactions", toggle_transaction_reaction)
+    app.add_route("POST", "/api/transactions/{tx_id}/comments", add_transaction_comment)
     app.add_route("GET", "/api/overview/trends", get_overview_trends)
     app.add_route("GET", "/api/overview", get_overview)
     app.add_route("GET", "/api/bills", list_bills)
