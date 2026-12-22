@@ -18,3 +18,6 @@ ENVIRONMENT = "production"
 DEFAULT_CURRENCY = "NGN"
 ACCESS_AUD = "82e3c0dd8f64e7811938ed9a95a62becf7731e07b5e310b5e3f88bb153c9e101"
 ACCESS_TEAM_DOMAIN = "long-scene-5c20.cloudflareaccess.com"
+
+[triggers]
+crons = ["0 * * * *"]
