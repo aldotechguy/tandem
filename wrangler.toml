@@ -13,6 +13,10 @@ binding = "tandem_db"
 database_name = "tandem-db"
 database_id = "1ca7af9d-b187-4646-ba25-a169b1d12046"
 
+[[r2_buckets]]
+binding = "RECEIPTS_BUCKET"
+bucket_name = "tandem-receipts"
+
 [vars]
 ENVIRONMENT = "production"
 DEFAULT_CURRENCY = "NGN"

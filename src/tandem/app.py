@@ -1,9 +1,11 @@
+import base64
 import calendar
 import csv
 import io
 import json
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from tandem.asgi_app import (
     APIError,
@@ -60,6 +62,64 @@ from tandem.seed import ensure_partner_wallet, seed_space_defaults
 from tandem.webpush import dispatch_push_to_user
 
 MAX_CENTS = 10_000_000_000_00
+MAX_RECEIPT_BYTES = 5 * 1024 * 1024
+ALLOWED_RECEIPT_TYPES = {"image/jpeg", "image/png", "image/webp", "application/pdf"}
+
+
+class _MemoryReceiptStore:
+    def __init__(self) -> None:
+        self._items: dict[str, tuple[str, str]] = {}
+
+    async def put(self, key: str, content_type: str, data_base64: str) -> None:
+        self._items[key] = (content_type, data_base64)
+
+    async def get(self, key: str) -> tuple[str, str] | None:
+        return self._items.get(key)
+
+    async def delete(self, key: str) -> None:
+        self._items.pop(key, None)
+
+
+class _R2ReceiptStore:
+    def __init__(self, bucket: Any) -> None:
+        self._bucket = bucket
+
+    async def put(self, key: str, content_type: str, data_base64: str) -> None:
+        raw = base64.b64decode(data_base64)
+        await self._bucket.put(
+            key,
+            raw,
+            httpMetadata={"contentType": content_type},
+        )
+
+    async def get(self, key: str) -> tuple[str, str] | None:
+        obj = await self._bucket.get(key)
+        if obj is None:
+            return None
+        buf = await obj.arrayBuffer()
+        from js import Uint8Array  # type: ignore[import-not-found]
+
+        raw = bytes(Uint8Array.new(buf).to_py())
+        meta = getattr(obj, "httpMetadata", None)
+        ct = getattr(meta, "contentType", None) if meta is not None else None
+        return (str(ct or "application/octet-stream"), base64.b64encode(raw).decode("ascii"))
+
+    async def delete(self, key: str) -> None:
+        await self._bucket.delete(key)
+
+
+def _prev_month_keys(end_month: str, count: int) -> list[str]:
+    year_str, month_str = end_month.split("-", 1)
+    y, m = int(year_str), int(month_str)
+    keys: list[str] = []
+    for _ in range(count):
+        keys.append(f"{y:04d}-{m:02d}")
+        m -= 1
+        if m == 0:
+            m = 12
+            y -= 1
+    keys.reverse()
+    return keys
 TX_TYPES = {
     "expense",
     "pool_deposit",
@@ -409,9 +469,11 @@ def create_app(
     access_aud: str = "",
     access_team_domain: str = "",
     vapid_public_key: str = "",
+    receipts_bucket: Any = None,
 ) -> ASGIApp:
     app = ASGIApp()
     app.db = db  # type: ignore[attr-defined]
+    receipt_store = _R2ReceiptStore(receipts_bucket) if receipts_bucket else _MemoryReceiptStore()
 
     async def current_user(req: RequestContext) -> dict:
         identity = resolve_identity(
@@ -2594,8 +2656,144 @@ def create_app(
     app.add_route("GET", "/api/transactions/export.csv", export_transactions_csv)
     app.add_route("GET", "/api/transactions", list_transactions)
     app.add_route("POST", "/api/transactions", create_transaction)
+    async def get_overview_trends(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user)
+        end_month = req.query.get("month") or datetime.now(UTC).strftime("%Y-%m")
+        try:
+            count = min(12, max(1, int(req.query.get("months", "6") or 6)))
+        except ValueError:
+            count = 6
+        month_keys = _prev_month_keys(end_month, count)
+        placeholders = ",".join("?" for _ in month_keys)
+        tx_rows = await db.fetch_all(
+            f"SELECT month_key, type, amount_cents FROM transactions "
+            f"WHERE space_id = ? AND month_key IN ({placeholders})",
+            (space_id, *month_keys),
+        )
+        totals: dict[str, dict[str, int]] = {
+            mk: {"inflows_cents": 0, "expenses_cents": 0} for mk in month_keys
+        }
+        for row in tx_rows:
+            mk = row["month_key"]
+            amt = int(row["amount_cents"])
+            if row["type"] in {"pool_deposit", "venture_return"}:
+                totals[mk]["inflows_cents"] += amt
+            elif row["type"] in {"expense", "debt_payment", "goal_contribution", "venture_capital"}:
+                totals[mk]["expenses_cents"] += amt
+
+        series = [
+            {
+                "month_key": mk,
+                "inflows_cents": totals[mk]["inflows_cents"],
+                "expenses_cents": totals[mk]["expenses_cents"],
+                "net_cents": totals[mk]["inflows_cents"] - totals[mk]["expenses_cents"],
+            }
+            for mk in month_keys
+        ]
+
+        cat_rows = await db.fetch_all(
+            """
+            SELECT COALESCE(b.name, 'Uncategorized') AS name,
+                   COALESCE(b.bucket, 'needs') AS bucket,
+                   SUM(t.amount_cents) AS total_cents
+            FROM transactions t
+            LEFT JOIN budgets b ON b.id = t.category_id
+            WHERE t.space_id = ? AND t.month_key = ? AND t.type = 'expense'
+            GROUP BY COALESCE(b.name, 'Uncategorized'), COALESCE(b.bucket, 'needs')
+            ORDER BY total_cents DESC
+            LIMIT 8
+            """,
+            (space_id, end_month),
+        )
+        return json_response({"month_key": end_month, "series": series, "categories": cat_rows})
+
+    async def upload_transaction_receipt(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user, require_open=True)
+        tx_id = req.params["tx_id"]
+        tx = await db.fetch_one(
+            "SELECT * FROM transactions WHERE id = ? AND space_id = ?",
+            (tx_id, space_id),
+        )
+        if tx is None:
+            raise APIError(404, "Transaction not found")
+        _require_creator(tx, user, field="actor_uid")
+
+        data = req.json()
+        content_type = require_str(data, "content_type", min_len=3, max_len=64).strip().lower()
+        if content_type not in ALLOWED_RECEIPT_TYPES:
+            raise APIError(422, "Unsupported receipt file type")
+        data_b64 = require_str(data, "data_base64", min_len=4, max_len=8_000_000).strip()
+        try:
+            raw = base64.b64decode(data_b64, validate=True)
+        except Exception as exc:
+            raise APIError(422, "Invalid base64 receipt payload") from exc
+        if len(raw) > MAX_RECEIPT_BYTES:
+            raise APIError(422, "Receipt must be 5 MB or smaller")
+
+        key = f"{space_id}/{tx_id}/{uuid.uuid4()}"
+        old_key = tx.get("receipt_key")
+        await receipt_store.put(key, content_type, data_b64)
+        if old_key:
+            await receipt_store.delete(old_key)
+        await db.execute(
+            "UPDATE transactions SET receipt_key = ?, receipt_content_type = ? WHERE id = ?",
+            (key, content_type, tx_id),
+        )
+        updated = await db.fetch_one("SELECT * FROM transactions WHERE id = ?", (tx_id,))
+        await _record_audit(
+            space_id, user, "transaction", tx_id, "update",
+            f"Attached receipt to {tx['title']}",
+        )
+        return json_response({"transaction": updated})
+
+    async def get_transaction_receipt(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user)
+        tx_id = req.params["tx_id"]
+        tx = await db.fetch_one(
+            "SELECT * FROM transactions WHERE id = ? AND space_id = ?",
+            (tx_id, space_id),
+        )
+        if tx is None:
+            raise APIError(404, "Transaction not found")
+        key = tx.get("receipt_key")
+        if not key:
+            raise APIError(404, "No receipt attached")
+        item = await receipt_store.get(key)
+        if item is None:
+            raise APIError(404, "Receipt object not found")
+        content_type, data_b64 = item
+        return json_response({"content_type": content_type, "data_base64": data_b64})
+
+    async def delete_transaction_receipt(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user, require_open=True)
+        tx_id = req.params["tx_id"]
+        tx = await db.fetch_one(
+            "SELECT * FROM transactions WHERE id = ? AND space_id = ?",
+            (tx_id, space_id),
+        )
+        if tx is None:
+            raise APIError(404, "Transaction not found")
+        _require_creator(tx, user, field="actor_uid")
+        key = tx.get("receipt_key")
+        if key:
+            await receipt_store.delete(key)
+        await db.execute(
+            "UPDATE transactions SET receipt_key = NULL, receipt_content_type = NULL WHERE id = ?",
+            (tx_id,),
+        )
+        updated = await db.fetch_one("SELECT * FROM transactions WHERE id = ?", (tx_id,))
+        return json_response({"transaction": updated})
+
     app.add_route("PATCH", "/api/transactions/{tx_id}", update_transaction)
     app.add_route("DELETE", "/api/transactions/{tx_id}", delete_transaction)
+    app.add_route("POST", "/api/transactions/{tx_id}/receipt", upload_transaction_receipt)
+    app.add_route("GET", "/api/transactions/{tx_id}/receipt", get_transaction_receipt)
+    app.add_route("DELETE", "/api/transactions/{tx_id}/receipt", delete_transaction_receipt)
+    app.add_route("GET", "/api/overview/trends", get_overview_trends)
     app.add_route("GET", "/api/overview", get_overview)
     app.add_route("GET", "/api/bills", list_bills)
     app.add_route("POST", "/api/bills", create_bill)

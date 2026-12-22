@@ -102,6 +102,27 @@ export interface TransactionItem {
   month_key: string;
   occurred_at: string;
   notes: string;
+  receipt_key?: string | null;
+  receipt_content_type?: string | null;
+}
+
+export interface TrendPoint {
+  month_key: string;
+  inflows_cents: number;
+  expenses_cents: number;
+  net_cents: number;
+}
+
+export interface CategoryBreakdownItem {
+  name: string;
+  bucket: BucketType;
+  total_cents: number;
+}
+
+export interface TrendsData {
+  month_key: string;
+  series: TrendPoint[];
+  categories: CategoryBreakdownItem[];
 }
 
 export interface OverviewData {
@@ -390,6 +411,22 @@ export const api = {
     }),
   getOverview: (month: string) =>
     cachedGet<OverviewData>(`overview:${month}`, `/api/overview?month=${encodeURIComponent(month)}`),
+  getOverviewTrends: (month: string, months = 6) =>
+    cachedGet<TrendsData>(
+      `trends:${month}:${months}`,
+      `/api/overview/trends?month=${encodeURIComponent(month)}&months=${months}`,
+    ),
+  uploadReceipt: (txId: string, contentType: string, dataBase64: string) =>
+    apiFetch<{ transaction: TransactionItem }>(`/api/transactions/${txId}/receipt`, {
+      method: 'POST',
+      body: JSON.stringify({ content_type: contentType, data_base64: dataBase64 }),
+    }),
+  getReceipt: (txId: string) =>
+    apiFetch<{ content_type: string; data_base64: string }>(`/api/transactions/${txId}/receipt`),
+  deleteReceipt: (txId: string) =>
+    apiFetch<{ transaction: TransactionItem }>(`/api/transactions/${txId}/receipt`, {
+      method: 'DELETE',
+    }),
   getAccounts: () => cachedGet<{ accounts: Account[] }>('accounts', '/api/accounts'),
   getBudgets: () => cachedGet<{ budgets: BudgetItem[] }>('budgets', '/api/budgets'),
   createBudget: (body: { name: string; bucket: BucketType; monthly_cap_cents: number }) =>

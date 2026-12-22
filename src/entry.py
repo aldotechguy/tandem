@@ -32,12 +32,14 @@ class Default(WorkerEntrypoint):
 
         try:
             d1 = getattr(self.env, "tandem_db", None) or getattr(self.env, "DB", None)
+            r2 = getattr(self.env, "RECEIPTS_BUCKET", None)
             app = create_app(
                 db=D1Database(d1),
                 environment=getattr(self.env, "ENVIRONMENT", "production"),
                 access_aud=getattr(self.env, "ACCESS_AUD", ""),
                 access_team_domain=getattr(self.env, "ACCESS_TEAM_DOMAIN", ""),
                 vapid_public_key=getattr(self.env, "VAPID_PUBLIC_KEY", ""),
+                receipts_bucket=r2,
             )
             return await asgi.fetch(app, request, self.env)
         except Exception as exc:

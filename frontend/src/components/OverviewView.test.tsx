@@ -49,11 +49,27 @@ describe('OverviewView', () => {
       ],
     };
 
-    render(<OverviewView currency="NGN" overview={mockOverview} inviteCode="TD24XY89" />);
+    render(
+      <OverviewView
+        currency="NGN"
+        overview={mockOverview}
+        inviteCode="TD24XY89"
+        trends={{
+          month_key: '2026-12',
+          series: [
+            { month_key: '2026-11', inflows_cents: 500_000_00, expenses_cents: 200_000_00, net_cents: 300_000_00 },
+            { month_key: '2026-12', inflows_cents: 850_000_00, expenses_cents: 45_000_00, net_cents: 805_000_00 },
+          ],
+          categories: [{ name: 'Groceries & Food', bucket: 'needs', total_cents: 45_000_00 }],
+        }}
+      />,
+    );
     expect(screen.getByText('₦655,000.00')).toBeInTheDocument();
     expect(screen.getByText(/Steady Camp Pace/i)).toBeInTheDocument();
     expect(screen.getByText(/Dependent · ₦0\.00 target/i)).toBeInTheDocument();
     expect(screen.getByText('Invite Code')).toBeInTheDocument();
     expect(screen.getByText('TD24XY89')).toBeInTheDocument();
+    expect(screen.getByText(/6-Month Cashflow Trend/i)).toBeInTheDocument();
+    expect(screen.getByText('Groceries & Food')).toBeInTheDocument();
   });
 });
