@@ -132,49 +132,83 @@ export function LedgerView({
           expense.
         </div>
       ) : (
-        <div className="divide-y divide-[#2E2A24]">
-          {filtered.map((tx) => {
-            const isInflow = tx.type === 'pool_deposit' || tx.type === 'venture_return';
-            const canEdit = !tx.actor_uid || !currentUserId || tx.actor_uid === currentUserId;
-            return (
-              <div key={tx.id} className="py-3 flex items-center justify-between gap-3 text-sm">
-                <div className="min-w-0">
-                  <div className="font-medium truncate flex items-center gap-1.5">
-                    <span className="truncate">{tx.title}</span>
-                    {tx.receipt_key && (
-                      <Paperclip
-                        aria-label="Has receipt"
-                        className="h-3 w-3 text-[#D49A56] shrink-0"
-                      />
-                    )}
-                  </div>
-                  <div className="text-xs text-[#A39B8F]">
-                    {tx.type.replace('_', ' ')} · {formatLocalDate(tx.occurred_at)}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2.5 shrink-0">
-                  <div
-                    className={`font-mono-num font-semibold ${
-                      isInflow ? 'text-[#72B58F]' : 'text-[#F4EFE6]'
-                    }`}
-                  >
-                    {isInflow ? '+' : '-'}
-                    {formatCurrency(tx.amount_cents, currency)}
-                  </div>
-                  {canEdit && (
-                    <button
-                      type="button"
-                      aria-label={`Edit ${tx.title}`}
-                      onClick={() => setEditingTx(tx)}
-                      className="p-1.5 rounded-lg bg-[#24211D] border border-[#2E2A24] text-[#A39B8F] hover:text-[#F4EFE6]"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
+        <div className="space-y-5">
+          {Array.from(
+            filtered.reduce((groups, tx) => {
+              const key = formatLocalDate(tx.occurred_at);
+              const list = groups.get(key) ?? [];
+              list.push(tx);
+              groups.set(key, list);
+              return groups;
+            }, new Map<string, TransactionItem[]>()),
+          ).map(([dateLabel, items]) => (
+            <div key={dateLabel} className="space-y-1">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#A39B8F] pb-1.5 border-b border-[#2E2A24]">
+                {dateLabel}
               </div>
-            );
-          })}
+              <div className="divide-y divide-[#2E2A24]">
+                {items.map((tx) => {
+                  const isInflow = tx.type === 'pool_deposit' || tx.type === 'venture_return';
+                  const canEdit = !tx.actor_uid || !currentUserId || tx.actor_uid === currentUserId;
+                  const catName = budgets.find((b) => b.id === tx.category_id)?.name;
+                  return (
+                    <div
+                      key={tx.id}
+                      className="py-3 flex items-center justify-between gap-3 text-sm hover:bg-[#24211D]/40 rounded-lg px-1.5 -mx-1.5 transition"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`h-8 w-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                            isInflow
+                              ? 'bg-[#5E9E7A]/15 text-[#72B58F]'
+                              : 'bg-[#24211D] text-[#A39B8F]'
+                          }`}
+                        >
+                          {tx.title.slice(0, 1).toUpperCase()}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-medium truncate flex items-center gap-1.5">
+                            <span className="truncate">{tx.title}</span>
+                            {tx.receipt_key && (
+                              <Paperclip
+                                aria-label="Has receipt"
+                                className="h-3 w-3 text-[#D49A56] shrink-0"
+                              />
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[#A39B8F]">
+                            <span className="px-2 py-0.5 rounded-full bg-[#24211D] border border-[#2E2A24] capitalize">
+                              {catName || tx.type.replace('_', ' ')}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <div
+                          className={`font-mono-num font-semibold ${
+                            isInflow ? 'text-[#72B58F]' : 'text-[#F4EFE6]'
+                          }`}
+                        >
+                          {isInflow ? '+' : '-'}
+                          {formatCurrency(tx.amount_cents, currency)}
+                        </div>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            aria-label={`Edit ${tx.title}`}
+                            onClick={() => setEditingTx(tx)}
+                            className="p-1.5 rounded-lg bg-[#24211D] border border-[#2E2A24] text-[#A39B8F] hover:text-[#F4EFE6]"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       )}
 

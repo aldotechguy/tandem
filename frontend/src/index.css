@@ -1,70 +1,148 @@
 @import "tailwindcss";
 
+/* ============================================================================
+   Monarch Money-inspired Design System
+   Supports Light & Dark mode (data-mode) x Personal Accents (data-theme)
+   ============================================================================ */
+
+/* --- LIGHT MODE (default: crisp, airy, warm neutral surfaces) --- */
 :root,
-:root[data-theme="neutral"] {
-  --td-canvas: #141311;
-  --td-surface: #1C1A17;
-  --td-elevated: #24211D;
-  --td-border: #2E2A24;
-  --td-text: #F4EFE6;
-  --td-muted: #A39B8F;
-  --td-accent: #5E9E7A;
+:root[data-mode="light"] {
+  --td-canvas: #F6F7F9;
+  --td-surface: #FFFFFF;
+  --td-elevated: #F1F3F6;
+  --td-border: #E5E7EB;
+  --td-border-strong: #D1D5DB;
+  --td-text: #111827;
+  --td-muted: #6B7280;
+  --td-on-accent: #FFFFFF;
+  --td-card-shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 4px 12px rgba(17, 24, 39, 0.03);
+  --td-font-display: 'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --td-font-body: 'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+}
+
+:root[data-mode="light"][data-theme="neutral"],
+:root:not([data-mode])[data-theme="neutral"],
+:root:not([data-mode]):not([data-theme]) {
+  --td-accent: #1F7A5C;
+  --td-accent-warm: #C77A2B;
+  --td-danger: #C94A4A;
+}
+
+:root[data-mode="light"][data-theme="masculine"],
+:root:not([data-mode])[data-theme="masculine"] {
+  --td-accent: #1F5F8B;
+  --td-accent-warm: #B87933;
+  --td-danger: #C94A4A;
+}
+
+:root[data-mode="light"][data-theme="feminine"],
+:root:not([data-mode])[data-theme="feminine"] {
+  --td-accent: #B85A76;
+  --td-accent-warm: #C48A47;
+  --td-danger: #C94A4A;
+}
+
+/* --- DARK MODE (refined slate surfaces, subtle elevation) --- */
+:root[data-mode="dark"] {
+  --td-canvas: #0F1115;
+  --td-surface: #161920;
+  --td-elevated: #1E222B;
+  --td-border: #282D38;
+  --td-border-strong: #353B48;
+  --td-text: #F3F4F6;
+  --td-muted: #9CA3AF;
+  --td-on-accent: #0F1115;
+  --td-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  --td-font-display: 'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --td-font-body: 'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+}
+
+:root[data-mode="dark"][data-theme="neutral"],
+:root[data-mode="dark"]:not([data-theme]) {
+  --td-accent: #4FA381;
+  --td-accent-warm: #D99B52;
+  --td-danger: #E06C6C;
+}
+
+:root[data-mode="dark"][data-theme="masculine"] {
+  --td-accent: #5C9EC9;
   --td-accent-warm: #D49A56;
-  --td-font-display: 'Fraunces', Georgia, serif;
-  --td-font-body: 'Inter', system-ui, -apple-system, sans-serif;
+  --td-danger: #E06C6C;
 }
 
-:root[data-theme="masculine"] {
-  --td-canvas: #121316;
-  --td-surface: #1A1C20;
-  --td-elevated: #22252B;
-  --td-border: #2B2E35;
-  --td-text: #F2F2F0;
-  --td-muted: #989DA6;
-  --td-accent: #4E9A7B;
-  --td-accent-warm: #C88A4B;
-  --td-font-display: 'Space Grotesk', system-ui, sans-serif;
-  --td-font-body: 'Inter', system-ui, -apple-system, sans-serif;
-}
-
-:root[data-theme="feminine"] {
-  --td-canvas: #161116;
-  --td-surface: #201820;
-  --td-elevated: #291F29;
-  --td-border: #352834;
-  --td-text: #F7F1F3;
-  --td-muted: #B6A4B2;
-  --td-accent: #D48996;
-  --td-accent-warm: #D9B382;
-  --td-font-display: 'Cormorant Garamond', Georgia, serif;
-  --td-font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
+:root[data-mode="dark"][data-theme="feminine"] {
+  --td-accent: #DE8DA1;
+  --td-accent-warm: #DCB584;
+  --td-danger: #E06C6C;
 }
 
 @layer base {
+  html,
   body {
     font-family: var(--td-font-body);
     background-color: var(--td-canvas);
     color: var(--td-text);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background-color 180ms ease, color 180ms ease;
   }
 
-  h1, h2, h3, .font-display {
+  h1,
+  h2,
+  h3,
+  .font-display {
     font-family: var(--td-font-display);
-    letter-spacing: -0.015em;
+    letter-spacing: -0.02em;
   }
 }
 
-/* Map base surface/accent utilities cleanly to active theme variables */
+/* Map existing utility classes seamlessly to active Light/Dark + Personal theme tokens */
 .bg-\[\#141311\] { background-color: var(--td-canvas) !important; }
-.bg-\[\#1C1A17\], .bg-\[\#1C1A17\]\/80, .bg-\[\#1C1A17\]\/95 { background-color: var(--td-surface) !important; }
+.bg-\[\#141311\]\/70 { background-color: color-mix(in srgb, var(--td-canvas) 75%, transparent) !important; }
+.bg-\[\#1C1A17\],
+.bg-\[\#1C1A17\]\/80,
+.bg-\[\#1C1A17\]\/95 { background-color: var(--td-surface) !important; }
 .bg-\[\#24211D\] { background-color: var(--td-elevated) !important; }
 .border-\[\#2E2A24\] { border-color: var(--td-border) !important; }
+.border-\[\#38332C\] { border-color: var(--td-border-strong) !important; }
+.divide-\[\#2E2A24\] > :not(:first-child) { border-color: var(--td-border) !important; }
+
 .text-\[\#F4EFE6\] { color: var(--td-text) !important; }
 .text-\[\#A39B8F\] { color: var(--td-muted) !important; }
+.text-\[\#141311\] { color: var(--td-on-accent) !important; }
+
 .bg-\[\#5E9E7A\] { background-color: var(--td-accent) !important; }
 .text-\[\#72B58F\] { color: var(--td-accent) !important; }
-.text-\[\#D49A56\] { color: var(--td-accent-warm) !important; }
+.border-\[\#5E9E7A\]\/25,
+.border-\[\#5E9E7A\]\/30,
+.border-\[\#5E9E7A\]\/40,
+.border-\[\#5E9E7A\]\/50 { border-color: color-mix(in srgb, var(--td-accent) 32%, transparent) !important; }
+.bg-\[\#5E9E7A\]\/10,
+.bg-\[\#5E9E7A\]\/12,
+.bg-\[\#5E9E7A\]\/15 { background-color: color-mix(in srgb, var(--td-accent) 12%, transparent) !important; }
+
+.bg-\[\#D49A56\] { background-color: var(--td-accent-warm) !important; }
+.text-\[\#D49A56\],
+.text-\[\#E0AD6E\] { color: var(--td-accent-warm) !important; }
+.border-\[\#D49A56\]\/30,
+.border-\[\#D49A56\]\/40 { border-color: color-mix(in srgb, var(--td-accent-warm) 35%, transparent) !important; }
+.bg-\[\#D49A56\]\/10,
+.bg-\[\#D49A56\]\/15 { background-color: color-mix(in srgb, var(--td-accent-warm) 12%, transparent) !important; }
+
+.text-\[\#D97575\] { color: var(--td-danger) !important; }
+.bg-\[\#C95D5D\] { background-color: var(--td-danger) !important; }
+
+/* Monarch-style subtle card depth */
+.rounded-2xl.border.bg-\[\#1C1A17\] {
+  box-shadow: var(--td-card-shadow);
+}
+
+.hover\:text-\[\#F4EFE6\]:hover { color: var(--td-text) !important; }
+.hover\:bg-\[\#24211D\]:hover { background-color: var(--td-elevated) !important; }
 
 .font-mono-num {
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-family: 'Inter', 'IBM Plex Mono', ui-sans-serif, system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
 }
