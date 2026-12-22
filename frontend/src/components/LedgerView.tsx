@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download, History, Pencil, Search } from 'lucide-react';
+import { Download, History, Paperclip, Pencil, Search } from 'lucide-react';
 import {
   api,
   type Account,
@@ -139,7 +139,15 @@ export function LedgerView({
             return (
               <div key={tx.id} className="py-3 flex items-center justify-between gap-3 text-sm">
                 <div className="min-w-0">
-                  <div className="font-medium truncate">{tx.title}</div>
+                  <div className="font-medium truncate flex items-center gap-1.5">
+                    <span className="truncate">{tx.title}</span>
+                    {tx.receipt_key && (
+                      <Paperclip
+                        aria-label="Has receipt"
+                        className="h-3 w-3 text-[#D49A56] shrink-0"
+                      />
+                    )}
+                  </div>
                   <div className="text-xs text-[#A39B8F]">
                     {tx.type.replace('_', ' ')} · {formatLocalDate(tx.occurred_at)}
                   </div>

@@ -36,6 +36,7 @@ import {
   type PortfolioSummary,
   type SpaceBundle,
   type TransactionItem,
+  type TrendsData,
   type UserProfile,
   type UserSpaceItem,
   type VentureItem,
@@ -95,6 +96,7 @@ export function MissionControlShell({
   const [activeTab, setActiveTab] = useState<TabId>('overview');
   const [monthKey, setMonthKey] = useState(() => getLocalMonthKey());
   const [overview, setOverview] = useState<OverviewData | null>(null);
+  const [trends, setTrends] = useState<TrendsData | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
@@ -132,9 +134,10 @@ export function MissionControlShell({
     async (toastMsg?: string) => {
       setQueuedCount(getOutbox().length);
       if (toastMsg) showToast(toastMsg);
-      const [ov, accts, txs, aLogs, bRes, gRes, dRes, vRes, gamRes, kRes, cRes, nRes] =
+      const [ov, tr, accts, txs, aLogs, bRes, gRes, dRes, vRes, gamRes, kRes, cRes, nRes] =
         await Promise.all([
           api.getOverview(monthKey),
+          api.getOverviewTrends(monthKey).catch(() => null),
           api.getAccounts(),
           api.getTransactions(monthKey),
           api.getAuditLogs(),
@@ -148,6 +151,7 @@ export function MissionControlShell({
           api.getNotifications().catch(() => ({ notifications: [], unread_count: 0 })),
         ]);
       setOverview(ov);
+      setTrends(tr);
       setAccounts(accts.accounts);
       setTransactions(txs.transactions);
       setAuditLogs(aLogs.audit_logs);
@@ -418,6 +422,7 @@ export function MissionControlShell({
               currency={space.currency}
               overview={overview}
               gamification={gamification}
+              trends={trends}
               inviteCode={space.invite_code}
               onFundPartner={(userId, name) => setFundTarget({ userId, name })}
             />
