@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Trash2, X } from 'lucide-react';
+import { Paperclip, Trash2, X } from 'lucide-react';
 import { api, type Account, type BudgetItem, type TransactionItem } from '../lib/api';
 import { parseMajorToCents, type CurrencyCode } from '../lib/currency';
 import { localDateToUtcIso, toLocalDateInputValue } from '../lib/datetime';
@@ -19,9 +19,67 @@ export function EditEntryModal({ currency, tx, accounts, budgets, onClose, onSav
   const [occurredDate, setOccurredDate] = useState(() => toLocalDateInputValue(tx.occurred_at));
   const [categoryId, setCategoryId] = useState(tx.category_id ?? '');
   const [accountId, setAccountId] = useState(tx.account_id ?? '');
+  const [hasReceipt, setHasReceipt] = useState(Boolean(tx.receipt_key));
+  const [receiptUrl, setReceiptUrl] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  async function handleReceiptUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Receipt file must be 5 MB or smaller');
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('Failed to read file'));
+        reader.readAsDataURL(file);
+      });
+      const base64 = dataUrl.includes(',') ? dataUrl.split(',', 2)[1] : dataUrl;
+      await api.uploadReceipt(tx.id, file.type || 'image/png', base64);
+      setHasReceipt(true);
+      setReceiptUrl(dataUrl);
+      onSaved('Receipt attached!');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to upload receipt');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleViewReceipt() {
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await api.getReceipt(tx.id);
+      setReceiptUrl(`data:${res.content_type};base64,${res.data_base64}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load receipt');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRemoveReceipt() {
+    setError(null);
+    setBusy(true);
+    try {
+      await api.deleteReceipt(tx.id);
+      setHasReceipt(false);
+      setReceiptUrl(null);
+      onSaved('Receipt removed');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to remove receipt');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
@@ -146,6 +204,49 @@ export function EditEntryModal({ currency, tx, accounts, budgets, onClose, onSav
               </select>
             </div>
           )}
+
+          <div className="p-3 rounded-xl bg-[#141311] border border-[#2E2A24] space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-[#A39B8F] font-medium">
+                <Paperclip className="h-3.5 w-3.5 text-[#D49A56]" />
+                Receipt Photo (R2)
+              </span>
+              {hasReceipt && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleViewReceipt}
+                    className="text-[#72B58F] hover:underline"
+                  >
+                    View
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleRemoveReceipt}
+                    className="text-[#D97575] hover:underline"
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+            </div>
+            <input
+              type="file"
+              aria-label="Attach receipt"
+              accept="image/png,image/jpeg,image/webp,application/pdf"
+              onChange={handleReceiptUpload}
+              className="block w-full text-[11px] text-[#A39B8F] file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:bg-[#24211D] file:text-[#F4EFE6]"
+            />
+            {receiptUrl && receiptUrl.startsWith('data:image/') && (
+              <img
+                src={receiptUrl}
+                alt="Attached receipt"
+                className="max-h-40 rounded-lg border border-[#2E2A24] object-contain"
+              />
+            )}
+          </div>
 
           {error && (
             <div className="p-3 rounded-xl bg-[#C95D5D]/10 border border-[#C95D5D]/30 text-xs text-[#D97575]">

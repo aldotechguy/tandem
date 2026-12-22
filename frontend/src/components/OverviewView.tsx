@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { Check, Copy, Flame, Trophy } from 'lucide-react';
+import { BarChart3, Check, Copy, Flame, Trophy } from 'lucide-react';
 import { formatCurrency, type CurrencyCode } from '../lib/currency';
-import type { GamificationData, OverviewData } from '../lib/api';
+import type { GamificationData, OverviewData, TrendsData } from '../lib/api';
 
 interface Props {
   currency: CurrencyCode;
   overview: OverviewData;
   gamification?: GamificationData | null;
+  trends?: TrendsData | null;
   inviteCode?: string;
   onFundPartner?: (userId: string, displayName: string) => void;
 }
@@ -15,6 +16,7 @@ export function OverviewView({
   currency,
   overview,
   gamification,
+  trends,
   inviteCode,
   onFundPartner,
 }: Props) {
@@ -236,6 +238,95 @@ export function OverviewView({
           )}
         </div>
       </div>
+
+      {trends && trends.series.length > 0 && (() => {
+        const maxVal = Math.max(
+          1,
+          ...trends.series.map((p) => Math.max(p.inflows_cents, p.expenses_cents)),
+        );
+        const maxCat = Math.max(1, ...(trends.categories.map((c) => c.total_cents) || [1]));
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-5 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold flex items-center gap-2">
+                  <BarChart3 className="h-4 w-4 text-[#72B58F]" />
+                  6-Month Cashflow Trend
+                </h2>
+                <div className="flex items-center gap-3 text-[11px] text-[#A39B8F]">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-full bg-[#5E9E7A]" />
+                    Inflow
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-full bg-[#D49A56]" />
+                    Spend
+                  </span>
+                </div>
+              </div>
+              <div className="grid grid-cols-6 gap-2 items-end h-36 pt-2">
+                {trends.series.map((pt) => {
+                  const inPct = Math.max(4, Math.round((pt.inflows_cents / maxVal) * 100));
+                  const outPct = Math.max(4, Math.round((pt.expenses_cents / maxVal) * 100));
+                  return (
+                    <div key={pt.month_key} className="flex flex-col items-center gap-1.5 h-full">
+                      <div className="flex-1 w-full flex items-end justify-center gap-1">
+                        <div
+                          title={`Inflow ${formatCurrency(pt.inflows_cents, currency)}`}
+                          className="w-2.5 sm:w-3.5 rounded-t bg-[#5E9E7A]"
+                          style={{ height: `${pt.inflows_cents > 0 ? inPct : 2}%` }}
+                        />
+                        <div
+                          title={`Spend ${formatCurrency(pt.expenses_cents, currency)}`}
+                          className="w-2.5 sm:w-3.5 rounded-t bg-[#D49A56]"
+                          style={{ height: `${pt.expenses_cents > 0 ? outPct : 2}%` }}
+                        />
+                      </div>
+                      <span className="text-[10px] font-mono-num text-[#A39B8F]">
+                        {pt.month_key.slice(5)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-5 sm:p-6 space-y-3">
+              <h2 className="text-sm font-semibold">Top Spending Categories</h2>
+              {trends.categories.length === 0 ? (
+                <div className="py-8 text-center text-xs text-[#A39B8F]">
+                  No expenses logged for {trends.month_key} yet.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {trends.categories.map((cat) => (
+                    <div key={cat.name} className="space-y-1 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-[#F4EFE6] truncate pr-2">{cat.name}</span>
+                        <span className="font-mono-num text-[#A39B8F]">
+                          {formatCurrency(cat.total_cents, currency)}
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-[#141311] overflow-hidden">
+                        <div
+                          className={`h-full ${
+                            cat.bucket === 'needs'
+                              ? 'bg-[#5E9E7A]'
+                              : cat.bucket === 'wants'
+                                ? 'bg-[#D49A56]'
+                                : 'bg-sky-400'
+                          }`}
+                          style={{ width: `${Math.max(4, (cat.total_cents / maxCat) * 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
