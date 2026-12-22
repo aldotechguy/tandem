@@ -17,7 +17,12 @@ class Default(WorkerEntrypoint):
         del controller, ctx
         d1 = getattr(env, "tandem_db", None) or getattr(env, "DB", None)
         if d1 is not None:
-            await run_scheduled_notifications(D1Database(d1))
+            await run_scheduled_notifications(
+                D1Database(d1),
+                vapid_public_key=getattr(env, "VAPID_PUBLIC_KEY", ""),
+                vapid_private_key=getattr(env, "VAPID_PRIVATE_KEY", ""),
+                vapid_subject=getattr(env, "VAPID_SUBJECT", "mailto:notifications@tandem.app"),
+            )
 
     async def fetch(self, request: Any) -> Any:
         url = str(request.url)

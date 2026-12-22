@@ -57,6 +57,7 @@ from tandem.domain.ventures import (
     compute_venture_metrics,
 )
 from tandem.seed import ensure_partner_wallet, seed_space_defaults
+from tandem.webpush import dispatch_push_to_user
 
 MAX_CENTS = 10_000_000_000_00
 TX_TYPES = {
@@ -189,6 +190,9 @@ async def run_scheduled_notifications(
     db: Database,
     *,
     now_utc: datetime | None = None,
+    vapid_public_key: str = "",
+    vapid_private_key: str = "",
+    vapid_subject: str = "mailto:notifications@tandem.app",
 ) -> dict[str, int]:
     """Hourly Cron evaluator for daily log reminders, bill alerts, and Money Date nudges."""
     now = now_utc or datetime.now(UTC)
@@ -196,7 +200,7 @@ async def run_scheduled_notifications(
         now = now.replace(tzinfo=UTC)
 
     users = await db.fetch_all("SELECT id, display_name, active_space_id FROM users")
-    stats = {"daily_sent": 0, "bill_alerts": 0, "money_date_alerts": 0}
+    stats = {"daily_sent": 0, "bill_alerts": 0, "money_date_alerts": 0, "push_sent": 0}
 
     for u in users:
         uid = u["id"]
@@ -232,6 +236,16 @@ async def run_scheduled_notifications(
                 title="Time for your daily Campfire Log",
                 body="Keep your streak alive — log today's expenses or deposits in 10 seconds.",
             )
+            push_res = await dispatch_push_to_user(
+                db,
+                user_id=uid,
+                title="Time for your daily Campfire Log",
+                body="Keep your streak alive — log today's expenses or deposits in 10 seconds.",
+                vapid_public_key=vapid_public_key,
+                vapid_private_key=vapid_private_key,
+                vapid_subject=vapid_subject,
+            )
+            stats["push_sent"] += push_res["sent"]
             await db.execute(
                 "UPDATE notification_preferences SET last_daily_sent_date = ?, updated_at = ? "
                 "WHERE user_id = ?",
@@ -264,6 +278,16 @@ async def run_scheduled_notifications(
                             title=alert_title,
                             body=f"Camp Upkeep bill due on day {b['due_day']} of {month_key}.",
                         )
+                        push_res = await dispatch_push_to_user(
+                            db,
+                            user_id=uid,
+                            title=alert_title,
+                            body=f"Camp Upkeep bill due on day {b['due_day']} of {month_key}.",
+                            vapid_public_key=vapid_public_key,
+                            vapid_private_key=vapid_private_key,
+                            vapid_subject=vapid_subject,
+                        )
+                        stats["push_sent"] += push_res["sent"]
                         stats["bill_alerts"] += 1
 
         # Money Date closeout reminder (last 3 days of month)
@@ -287,6 +311,16 @@ async def run_scheduled_notifications(
                     title=md_title,
                     body="Month-end is close! Wrap up your Money Date closeout together.",
                 )
+                push_res = await dispatch_push_to_user(
+                    db,
+                    user_id=uid,
+                    title=md_title,
+                    body="Month-end is close! Wrap up your Money Date closeout together.",
+                    vapid_public_key=vapid_public_key,
+                    vapid_private_key=vapid_private_key,
+                    vapid_subject=vapid_subject,
+                )
+                stats["push_sent"] += push_res["sent"]
                 stats["money_date_alerts"] += 1
 
     return stats
