@@ -70,6 +70,7 @@ describe('OverviewView', () => {
     expect(screen.getByText('Invite Code')).toBeInTheDocument();
     expect(screen.getByText('TD24XY89')).toBeInTheDocument();
     expect(screen.getByText(/6-Month Cashflow Trend/i)).toBeInTheDocument();
+    expect(screen.getByLabelText('Category spending donut chart')).toBeInTheDocument();
     expect(screen.getByText('Groceries & Food')).toBeInTheDocument();
   });
 });

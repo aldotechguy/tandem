@@ -1,7 +1,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { applyColorMode, getSavedColorMode } from './lib/appearance';
 import './index.css';
+
+applyColorMode(getSavedColorMode());
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
