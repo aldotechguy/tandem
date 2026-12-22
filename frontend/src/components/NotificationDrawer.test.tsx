@@ -58,6 +58,7 @@ describe('NotificationDrawer', () => {
     fireEvent.click(screen.getByRole('button', { name: /Preferences/i }));
     await waitFor(() => {
       expect(screen.getByLabelText('Daily reminder time')).toHaveValue('20:00');
+      expect(screen.getByLabelText('Notification timezone')).toHaveValue('Africa/Lagos');
     });
   });
 });

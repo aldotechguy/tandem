@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Bell, CheckCheck, Settings2, X } from 'lucide-react';
 import {
   api,
@@ -6,6 +6,36 @@ import {
   type NotificationPreferences,
 } from '../lib/api';
 import { formatLocalDateTime } from '../lib/datetime';
+
+const COMMON_TIMEZONES = [
+  'Africa/Lagos',
+  'Africa/Accra',
+  'Africa/Nairobi',
+  'Africa/Johannesburg',
+  'Africa/Cairo',
+  'Europe/London',
+  'Europe/Paris',
+  'Europe/Berlin',
+  'America/New_York',
+  'America/Chicago',
+  'America/Denver',
+  'America/Los_Angeles',
+  'America/Toronto',
+  'Asia/Dubai',
+  'Asia/Kolkata',
+  'Asia/Singapore',
+  'Asia/Tokyo',
+  'Australia/Sydney',
+  'UTC',
+];
+
+function detectDeviceTimezone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
 
 interface Props {
   notifications: NotificationItem[];
@@ -36,6 +66,13 @@ export function NotificationDrawer({
   const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const deviceTz = useMemo(() => detectDeviceTimezone(), []);
+  const timezoneOptions = useMemo(() => {
+    const set = new Set<string>(COMMON_TIMEZONES);
+    if (deviceTz) set.add(deviceTz);
+    if (prefs?.timezone) set.add(prefs.timezone);
+    return Array.from(set).sort();
+  }, [deviceTz, prefs?.timezone]);
   const [pushSupported] = useState(
     () => typeof window !== 'undefined' && 'Notification' in window && 'serviceWorker' in navigator,
   );
@@ -43,9 +80,17 @@ export function NotificationDrawer({
   useEffect(() => {
     api
       .getNotificationPreferences()
-      .then((res) => setPrefs(res.preferences))
+      .then((res) => {
+        const loaded = res.preferences;
+        // Auto-fill device timezone when the backend still holds the default UTC value
+        if ((!loaded.timezone || loaded.timezone === 'UTC') && deviceTz !== 'UTC') {
+          setPrefs({ ...loaded, timezone: deviceTz });
+        } else {
+          setPrefs(loaded);
+        }
+      })
       .catch(() => undefined);
-  }, []);
+  }, [deviceTz]);
 
   async function handleMarkAllRead() {
     await api.markNotificationsRead({ all: true });
@@ -217,15 +262,34 @@ export function NotificationDrawer({
                     />
                   </div>
                   <div>
-                    <label className="block text-[#A39B8F] mb-1">Timezone</label>
-                    <input
-                      type="text"
+                    <div className="flex items-center justify-between mb-1">
+                      <label htmlFor="notif-timezone" className="text-[#A39B8F]">
+                        Timezone
+                      </label>
+                      {prefs.timezone !== deviceTz && (
+                        <button
+                          type="button"
+                          onClick={() => setPrefs({ ...prefs, timezone: deviceTz })}
+                          className="text-[10px] text-[#72B58F] hover:underline"
+                        >
+                          Use device ({deviceTz})
+                        </button>
+                      )}
+                    </div>
+                    <select
+                      id="notif-timezone"
                       aria-label="Notification timezone"
                       value={prefs.timezone}
                       onChange={(e) => setPrefs({ ...prefs, timezone: e.target.value })}
-                      placeholder="Africa/Lagos"
                       className="w-full px-2.5 py-2 rounded-xl bg-[#141311] border border-[#2E2A24]"
-                    />
+                    >
+                      {timezoneOptions.map((tz) => (
+                        <option key={tz} value={tz}>
+                          {tz}
+                          {tz === deviceTz ? ' (Device)' : ''}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 
