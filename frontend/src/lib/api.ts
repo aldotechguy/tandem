@@ -254,6 +254,27 @@ export interface CloseoutData {
   surplus_allocation_note: string;
 }
 
+export interface NotificationItem {
+  id: string;
+  user_id: string;
+  space_id: string | null;
+  type: 'daily_reminder' | 'bill_due' | 'partner_activity' | 'money_date';
+  title: string;
+  body: string;
+  is_read: number;
+  created_at: string;
+}
+
+export interface NotificationPreferences {
+  user_id: string;
+  daily_reminder_enabled: number;
+  reminder_time: string;
+  timezone: string;
+  bill_reminders_enabled: number;
+  partner_alerts_enabled: number;
+  money_date_enabled: number;
+}
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -565,4 +586,28 @@ export const api = {
         body: JSON.stringify({ confirm_name: confirmName }),
       },
     ),
+  getNotifications: () =>
+    apiFetch<{ notifications: NotificationItem[]; unread_count: number }>('/api/notifications'),
+  markNotificationsRead: (body: { all?: boolean; id?: string }) =>
+    apiFetch<{ ok: boolean }>('/api/notifications/read', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getNotificationPreferences: () =>
+    apiFetch<{ preferences: NotificationPreferences }>('/api/notifications/preferences'),
+  updateNotificationPreferences: (body: Partial<Record<
+    'daily_reminder_enabled' | 'bill_reminders_enabled' | 'partner_alerts_enabled' | 'money_date_enabled',
+    boolean
+  >> & { reminder_time?: string; timezone?: string }) =>
+    apiFetch<{ preferences: NotificationPreferences }>('/api/notifications/preferences', {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  getVapidPublicKey: () =>
+    apiFetch<{ public_key: string; configured: boolean }>('/api/push/vapid-public-key'),
+  subscribePush: (body: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
+    apiFetch<{ subscribed: boolean; id: string }>('/api/push/subscribe', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 };

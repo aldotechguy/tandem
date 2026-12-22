@@ -16,6 +16,7 @@ import {
   UserCog,
   Settings2,
   Archive,
+  Bell,
   LogOut,
   X,
 } from 'lucide-react';
@@ -30,6 +31,7 @@ import {
   type GamificationData,
   type GoalItem,
   type KudosItem,
+  type NotificationItem,
   type OverviewData,
   type PortfolioSummary,
   type SpaceBundle,
@@ -52,6 +54,8 @@ import { ProfileModal } from './ProfileModal';
 import { FundPartnerModal } from './FundPartnerModal';
 import { SpaceLifecycleModal } from './SpaceLifecycleModal';
 import { LogoutConfirmModal } from './LogoutConfirmModal';
+import { NotificationDrawer } from './NotificationDrawer';
+import { InstallPromptBanner } from './InstallPromptBanner';
 import { getLocalMonthKey } from '../lib/datetime';
 
 type TabId = 'overview' | 'ledger' | 'budgets' | 'bills' | 'goals' | 'ventures' | 'quests' | 'money-date';
@@ -101,12 +105,15 @@ export function MissionControlShell({
   const [portfolio, setPortfolio] = useState<PortfolioSummary | null>(null);
   const [gamification, setGamification] = useState<GamificationData | null>(null);
   const [kudos, setKudos] = useState<KudosItem[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [closeout, setCloseout] = useState<CloseoutData | null>(null);
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showSpaceModal, setShowSpaceModal] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [showNotifications, setShowNotifications] = useState(false);
   const [fundTarget, setFundTarget] = useState<{ userId: string; name: string } | null>(null);
   const [showMoreDrawer, setShowMoreDrawer] = useState(false);
   const [isOnline, setIsOnline] = useState(() =>
@@ -125,19 +132,21 @@ export function MissionControlShell({
     async (toastMsg?: string) => {
       setQueuedCount(getOutbox().length);
       if (toastMsg) showToast(toastMsg);
-      const [ov, accts, txs, aLogs, bRes, gRes, dRes, vRes, gamRes, kRes, cRes] = await Promise.all([
-        api.getOverview(monthKey),
-        api.getAccounts(),
-        api.getTransactions(monthKey),
-        api.getAuditLogs(),
-        api.getBills(),
-        api.getGoals(),
-        api.getDebts(),
-        api.getVentures(),
-        api.getGamification(monthKey),
-        api.getKudos(),
-        api.getCloseout(monthKey),
-      ]);
+      const [ov, accts, txs, aLogs, bRes, gRes, dRes, vRes, gamRes, kRes, cRes, nRes] =
+        await Promise.all([
+          api.getOverview(monthKey),
+          api.getAccounts(),
+          api.getTransactions(monthKey),
+          api.getAuditLogs(),
+          api.getBills(),
+          api.getGoals(),
+          api.getDebts(),
+          api.getVentures(),
+          api.getGamification(monthKey),
+          api.getKudos(),
+          api.getCloseout(monthKey),
+          api.getNotifications().catch(() => ({ notifications: [], unread_count: 0 })),
+        ]);
       setOverview(ov);
       setAccounts(accts.accounts);
       setTransactions(txs.transactions);
@@ -150,6 +159,8 @@ export function MissionControlShell({
       setGamification(gamRes);
       setKudos(kRes.kudos);
       setCloseout(cRes.closeout);
+      setNotifications(nRes.notifications);
+      setUnreadNotifications(nRes.unread_count);
     },
     [monthKey, space.id, showToast],
   );
@@ -346,6 +357,20 @@ export function MissionControlShell({
 
             <button
               type="button"
+              aria-label="Notifications"
+              onClick={() => setShowNotifications(true)}
+              className="relative p-2 rounded-xl bg-[#141311] border border-[#2E2A24] text-[#A39B8F] hover:text-[#F4EFE6]"
+            >
+              <Bell className="h-4 w-4" />
+              {unreadNotifications > 0 && (
+                <span className="absolute -top-1 -right-1 h-4 min-w-[16px] px-1 rounded-full bg-[#D49A56] text-[#141311] text-[10px] font-bold flex items-center justify-center">
+                  {unreadNotifications > 9 ? '9+' : unreadNotifications}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               disabled={space.status === 'closed'}
               onClick={() => setShowAddModal(true)}
               className="hidden md:flex px-4 py-2 rounded-xl bg-[#5E9E7A] hover:bg-[#6FB08B] disabled:opacity-40 text-[#141311] text-xs font-semibold items-center gap-1.5 transition"
@@ -357,6 +382,7 @@ export function MissionControlShell({
         </header>
 
         <div className="p-4 sm:p-6 max-w-6xl w-full mx-auto">
+          <InstallPromptBanner />
           {space.status === 'closed' && (
             <div className="mb-4 p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/30 flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex items-center gap-2 text-sky-200">
@@ -671,6 +697,17 @@ export function MissionControlShell({
         <LogoutConfirmModal
           pendingCount={queuedCount}
           onClose={() => setShowLogoutModal(false)}
+        />
+      )}
+
+      {showNotifications && (
+        <NotificationDrawer
+          notifications={notifications}
+          unreadCount={unreadNotifications}
+          onClose={() => setShowNotifications(false)}
+          onRefresh={async () => {
+            await refreshData();
+          }}
         />
       )}
     </div>
