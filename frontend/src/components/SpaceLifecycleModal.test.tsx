@@ -26,6 +26,8 @@ describe('SpaceLifecycleModal', () => {
       />,
     );
 
+    expect(screen.getByRole('button', { name: /Save Settings/i })).toBeInTheDocument();
+    expect(screen.getByLabelText('Basecamp name')).toHaveValue('Lagos Basecamp');
     expect(screen.getByRole('button', { name: /Exit Basecamp/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Close Down Space/i })).toBeInTheDocument();
 
@@ -38,7 +40,7 @@ describe('SpaceLifecycleModal', () => {
     expect(deleteBtn).toBeEnabled();
   });
 
-  it('hides close down and delete controls for dependent partners', () => {
+  it('hides settings, close down, and delete controls for dependent partners', () => {
     render(
       <SpaceLifecycleModal
         space={baseSpace}
@@ -49,6 +51,7 @@ describe('SpaceLifecycleModal', () => {
       />,
     );
 
+    expect(screen.queryByRole('button', { name: /Save Settings/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Exit Basecamp/i })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Close Down Space/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Delete Permanently/i })).not.toBeInTheDocument();
