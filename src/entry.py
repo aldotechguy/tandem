@@ -6,12 +6,18 @@ from typing import Any
 
 from workers import Response, WorkerEntrypoint, asgi
 
-from tandem.app import create_app
+from tandem.app import create_app, run_scheduled_notifications
 from tandem.db import D1Database
 
 
 class Default(WorkerEntrypoint):
     """Cloudflare Python Worker entrypoint (zero-dependency pure Python ASGI)."""
+
+    async def scheduled(self, controller: Any, env: Any, ctx: Any) -> None:
+        del controller, ctx
+        d1 = getattr(env, "tandem_db", None) or getattr(env, "DB", None)
+        if d1 is not None:
+            await run_scheduled_notifications(D1Database(d1))
 
     async def fetch(self, request: Any) -> Any:
         url = str(request.url)
@@ -26,6 +32,7 @@ class Default(WorkerEntrypoint):
                 environment=getattr(self.env, "ENVIRONMENT", "production"),
                 access_aud=getattr(self.env, "ACCESS_AUD", ""),
                 access_team_domain=getattr(self.env, "ACCESS_TEAM_DOMAIN", ""),
+                vapid_public_key=getattr(self.env, "VAPID_PUBLIC_KEY", ""),
             )
             return await asgi.fetch(app, request, self.env)
         except Exception as exc:

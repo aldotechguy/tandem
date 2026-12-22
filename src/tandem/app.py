@@ -44,6 +44,13 @@ from tandem.domain.invites import (
     is_invite_expired,
     normalize_invite_code,
 )
+from tandem.domain.notifications import (
+    is_bill_due_soon,
+    is_money_date_window,
+    local_now_for_tz,
+    should_send_daily_reminder,
+    validate_reminder_time,
+)
 from tandem.domain.ventures import (
     VentureSnapshot,
     compute_portfolio_summary,
@@ -94,14 +101,207 @@ async def _space_bundle(db: Database, space_id: str) -> dict:
     return {"space": space, "members": members}
 
 
+async def _get_or_create_notification_prefs(db: Database, user_id: str) -> dict:
+    prefs = await db.fetch_one(
+        "SELECT * FROM notification_preferences WHERE user_id = ?", (user_id,)
+    )
+    if prefs is not None:
+        return prefs
+    now = _now_iso()
+    await db.execute(
+        """
+        INSERT INTO notification_preferences (
+            user_id, daily_reminder_enabled, reminder_time, timezone,
+            bill_reminders_enabled, partner_alerts_enabled, money_date_enabled, updated_at
+        ) VALUES (?, 1, '20:00', 'UTC', 1, 1, 1, ?)
+        """,
+        (user_id, now),
+    )
+    created = await db.fetch_one(
+        "SELECT * FROM notification_preferences WHERE user_id = ?", (user_id,)
+    )
+    assert created is not None
+    return created
+
+
+async def _create_notification(
+    db: Database,
+    *,
+    user_id: str,
+    space_id: str | None,
+    notif_type: str,
+    title: str,
+    body: str,
+) -> dict:
+    nid = str(uuid.uuid4())
+    now = _now_iso()
+    await db.execute(
+        """
+        INSERT INTO notifications (id, user_id, space_id, type, title, body, is_read, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+        """,
+        (nid, user_id, space_id, notif_type, title, body, now),
+    )
+    return {
+        "id": nid,
+        "user_id": user_id,
+        "space_id": space_id,
+        "type": notif_type,
+        "title": title,
+        "body": body,
+        "is_read": 0,
+        "created_at": now,
+    }
+
+
+async def _notify_space_partners(
+    db: Database,
+    *,
+    space_id: str,
+    actor_uid: str,
+    title: str,
+    body: str,
+    target_uid: str | None = None,
+) -> None:
+    if target_uid and target_uid != actor_uid:
+        recipients = [{"user_id": target_uid}]
+    else:
+        recipients = await db.fetch_all(
+            "SELECT user_id FROM members WHERE space_id = ? AND user_id != ?",
+            (space_id, actor_uid),
+        )
+    for row in recipients:
+        uid = row["user_id"]
+        prefs = await _get_or_create_notification_prefs(db, uid)
+        if not prefs.get("partner_alerts_enabled", 1):
+            continue
+        await _create_notification(
+            db,
+            user_id=uid,
+            space_id=space_id,
+            notif_type="partner_activity",
+            title=title,
+            body=body,
+        )
+
+
+async def run_scheduled_notifications(
+    db: Database,
+    *,
+    now_utc: datetime | None = None,
+) -> dict[str, int]:
+    """Hourly Cron evaluator for daily log reminders, bill alerts, and Money Date nudges."""
+    now = now_utc or datetime.now(UTC)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=UTC)
+
+    users = await db.fetch_all("SELECT id, display_name, active_space_id FROM users")
+    stats = {"daily_sent": 0, "bill_alerts": 0, "money_date_alerts": 0}
+
+    for u in users:
+        uid = u["id"]
+        space_id = u.get("active_space_id")
+        if not space_id:
+            continue
+        prefs = await _get_or_create_notification_prefs(db, uid)
+        tz_name = prefs.get("timezone") or "UTC"
+        local_dt = local_now_for_tz(now, tz_name)
+        local_date = local_dt.date().isoformat()
+        month_key = f"{local_dt.year:04d}-{local_dt.month:02d}"
+
+        # Check if user logged a transaction today (by UTC prefix or local date)
+        today_tx = await db.fetch_one(
+            "SELECT id FROM transactions WHERE actor_uid = ? AND substr(created_at, 1, 10) = ? "
+            "LIMIT 1",
+            (uid, local_date),
+        )
+        should_daily, _ = should_send_daily_reminder(
+            enabled=bool(prefs.get("daily_reminder_enabled", 1)),
+            reminder_time=prefs.get("reminder_time") or "20:00",
+            tz_name=tz_name,
+            last_daily_sent_date=prefs.get("last_daily_sent_date"),
+            logged_today=today_tx is not None,
+            now_utc=now,
+        )
+        if should_daily:
+            await _create_notification(
+                db,
+                user_id=uid,
+                space_id=space_id,
+                notif_type="daily_reminder",
+                title="Time for your daily Campfire Log",
+                body="Keep your streak alive — log today's expenses or deposits in 10 seconds.",
+            )
+            await db.execute(
+                "UPDATE notification_preferences SET last_daily_sent_date = ?, updated_at = ? "
+                "WHERE user_id = ?",
+                (local_date, now.isoformat(), uid),
+            )
+            stats["daily_sent"] += 1
+
+        # Bill due-date reminders (once per bill per local day)
+        if prefs.get("bill_reminders_enabled", 1) and local_dt.hour == int(
+            (prefs.get("reminder_time") or "20:00").split(":", 1)[0]
+        ):
+            bills = await db.fetch_all(
+                "SELECT id, title, due_day, last_paid_month_key FROM bills WHERE space_id = ?",
+                (space_id,),
+            )
+            for b in bills:
+                if is_bill_due_soon(b["due_day"], b.get("last_paid_month_key"), local_dt):
+                    alert_title = f"Bill due soon: {b['title']}"
+                    existing = await db.fetch_one(
+                        "SELECT id FROM notifications WHERE user_id = ? AND type = 'bill_due' "
+                        "AND title = ? AND substr(created_at, 1, 10) = ? LIMIT 1",
+                        (uid, alert_title, now.date().isoformat()),
+                    )
+                    if existing is None:
+                        await _create_notification(
+                            db,
+                            user_id=uid,
+                            space_id=space_id,
+                            notif_type="bill_due",
+                            title=alert_title,
+                            body=f"Camp Upkeep bill due on day {b['due_day']} of {month_key}.",
+                        )
+                        stats["bill_alerts"] += 1
+
+        # Money Date closeout reminder (last 3 days of month)
+        if (
+            prefs.get("money_date_enabled", 1)
+            and is_money_date_window(local_dt)
+            and local_dt.hour == int((prefs.get("reminder_time") or "20:00").split(":", 1)[0])
+        ):
+            md_title = f"Money Date reminder ({month_key})"
+            existing_md = await db.fetch_one(
+                "SELECT id FROM notifications WHERE user_id = ? AND type = 'money_date' "
+                "AND title = ? AND substr(created_at, 1, 10) = ? LIMIT 1",
+                (uid, md_title, now.date().isoformat()),
+            )
+            if existing_md is None:
+                await _create_notification(
+                    db,
+                    user_id=uid,
+                    space_id=space_id,
+                    notif_type="money_date",
+                    title=md_title,
+                    body="Month-end is close! Wrap up your Money Date closeout together.",
+                )
+                stats["money_date_alerts"] += 1
+
+    return stats
+
+
 def create_app(
     *,
     db: Database,
     environment: str = "production",
     access_aud: str = "",
     access_team_domain: str = "",
+    vapid_public_key: str = "",
 ) -> ASGIApp:
     app = ASGIApp()
+    app.db = db  # type: ignore[attr-defined]
 
     async def current_user(req: RequestContext) -> dict:
         identity = resolve_identity(
@@ -697,6 +897,14 @@ def create_app(
             ),
         )
         await _award_xp_and_streak(space_id, user["id"], "transfer")
+        await _notify_space_partners(
+            db,
+            space_id=space_id,
+            actor_uid=user["id"],
+            target_uid=target_uid,
+            title=f"{user['display_name']} funded your wallet",
+            body=title,
+        )
         updated_wallet = await db.fetch_one("SELECT * FROM accounts WHERE id = ?", (wallet["id"],))
         return json_response({"wallet": updated_wallet})
 
@@ -908,6 +1116,13 @@ def create_app(
         await _record_audit(
             space_id, user, "transaction", tx_id, "create",
             f"Logged {tx_type}: {title}", after=tx,
+        )
+        await _notify_space_partners(
+            db,
+            space_id=space_id,
+            actor_uid=user["id"],
+            title=f"{user['display_name']} logged {tx_type.replace('_', ' ')}",
+            body=title,
         )
         return json_response({"transaction": tx}, status_code=201)
 
@@ -2054,6 +2269,14 @@ def create_app(
             (k_id, space_id, user["id"], to_uid, message, context_label, now),
         )
         k = await db.fetch_one("SELECT * FROM kudos WHERE id = ?", (k_id,))
+        await _notify_space_partners(
+            db,
+            space_id=space_id,
+            actor_uid=user["id"],
+            target_uid=to_uid,
+            title=f"High-Five from {user['display_name']}!",
+            body=message,
+        )
         return json_response({"kudos": k}, status_code=201)
 
     async def get_closeout(req: RequestContext) -> ResponsePayload:
@@ -2191,6 +2414,139 @@ def create_app(
     app.add_route("POST", "/api/kudos", send_kudos)
     app.add_route("GET", "/api/closeouts", get_closeout)
     app.add_route("POST", "/api/closeouts", save_closeout)
+    async def list_notifications(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        rows = await db.fetch_all(
+            "SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50",
+            (user["id"],),
+        )
+        unread = sum(1 for r in rows if not r.get("is_read"))
+        return json_response({"notifications": rows, "unread_count": unread})
+
+    async def mark_notifications_read(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        data = req.json()
+        if data.get("all"):
+            await db.execute(
+                "UPDATE notifications SET is_read = 1 WHERE user_id = ?",
+                (user["id"],),
+            )
+        else:
+            notif_id = optional_str(data, "id")
+            if notif_id:
+                await db.execute(
+                    "UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?",
+                    (notif_id, user["id"]),
+                )
+        return json_response({"ok": True})
+
+    async def get_notification_preferences(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        prefs = await _get_or_create_notification_prefs(db, user["id"])
+        return json_response({"preferences": prefs})
+
+    async def update_notification_preferences(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        prefs = await _get_or_create_notification_prefs(db, user["id"])
+        data = req.json()
+        reminder_time = prefs["reminder_time"]
+        if "reminder_time" in data and data["reminder_time"] is not None:
+            try:
+                reminder_time = validate_reminder_time(str(data["reminder_time"]))
+            except ValueError as exc:
+                raise APIError(422, str(exc)) from exc
+        timezone = prefs["timezone"]
+        if "timezone" in data and data["timezone"] is not None:
+            timezone = require_str(data, "timezone", min_len=1, max_len=64).strip()
+        daily_enabled = int(
+            require_bool(
+                data, "daily_reminder_enabled", default=bool(prefs["daily_reminder_enabled"])
+            )
+        )
+        bill_enabled = int(
+            require_bool(
+                data, "bill_reminders_enabled", default=bool(prefs["bill_reminders_enabled"])
+            )
+        )
+        partner_enabled = int(
+            require_bool(
+                data, "partner_alerts_enabled", default=bool(prefs["partner_alerts_enabled"])
+            )
+        )
+        money_date_enabled = int(
+            require_bool(data, "money_date_enabled", default=bool(prefs["money_date_enabled"]))
+        )
+        await db.execute(
+            """
+            UPDATE notification_preferences
+            SET daily_reminder_enabled = ?, reminder_time = ?, timezone = ?,
+                bill_reminders_enabled = ?, partner_alerts_enabled = ?,
+                money_date_enabled = ?, updated_at = ?
+            WHERE user_id = ?
+            """,
+            (
+                daily_enabled,
+                reminder_time,
+                timezone,
+                bill_enabled,
+                partner_enabled,
+                money_date_enabled,
+                _now_iso(),
+                user["id"],
+            ),
+        )
+        updated = await _get_or_create_notification_prefs(db, user["id"])
+        return json_response({"preferences": updated})
+
+    async def get_vapid_public_key(req: RequestContext) -> ResponsePayload:
+        await current_user(req)
+        return json_response({"public_key": vapid_public_key, "configured": bool(vapid_public_key)})
+
+    async def subscribe_push(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        data = req.json()
+        endpoint = require_str(data, "endpoint", min_len=1, max_len=1024).strip()
+        keys = data.get("keys") if isinstance(data.get("keys"), dict) else {}
+        p256dh = str(keys.get("p256dh") or "").strip()
+        auth = str(keys.get("auth") or "").strip()
+        if not p256dh or not auth:
+            raise APIError(422, "keys.p256dh and keys.auth are required")
+        existing = await db.fetch_one(
+            "SELECT id FROM push_subscriptions WHERE endpoint = ?", (endpoint,)
+        )
+        if existing:
+            await db.execute(
+                "UPDATE push_subscriptions SET user_id = ?, p256dh = ?, auth = ? "
+                "WHERE endpoint = ?",
+                (user["id"], p256dh, auth, endpoint),
+            )
+            sub_id = existing["id"]
+        else:
+            sub_id = str(uuid.uuid4())
+            await db.execute(
+                "INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (sub_id, user["id"], endpoint, p256dh, auth, _now_iso()),
+            )
+        return json_response({"subscribed": True, "id": sub_id}, status_code=201)
+
+    async def unsubscribe_push(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        data = req.json()
+        endpoint = require_str(data, "endpoint", min_len=1, max_len=1024).strip()
+        await db.execute(
+            "DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?",
+            (user["id"], endpoint),
+        )
+        return json_response({"unsubscribed": True})
+
     app.add_route("GET", "/api/audit-logs", list_audit_logs)
+    app.add_route("GET", "/api/notifications", list_notifications)
+    app.add_route("POST", "/api/notifications/read", mark_notifications_read)
+    app.add_route("GET", "/api/notifications/preferences", get_notification_preferences)
+    app.add_route("PATCH", "/api/notifications/preferences", update_notification_preferences)
+    app.add_route("GET", "/api/push/vapid-public-key", get_vapid_public_key)
+    app.add_route("POST", "/api/push/subscribe", subscribe_push)
+    app.add_route("DELETE", "/api/push/unsubscribe", unsubscribe_push)
 
     return app
