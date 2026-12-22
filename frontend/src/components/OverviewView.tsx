@@ -135,17 +135,21 @@ export function OverviewView({
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-4 sm:p-5">
-          <div className="text-xs text-[#A39B8F]">Safe-to-Spend</div>
-          <div className="text-lg sm:text-2xl font-bold font-mono-num text-[#72B58F] mt-1">
+        <div className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-4 sm:p-5 transition hover:border-[#38332C]">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-[#A39B8F]">
+            Safe-to-Spend
+          </div>
+          <div className="text-xl sm:text-2xl font-bold font-mono-num text-[#72B58F] mt-1.5">
             {formatCurrency(overview.safe_to_spend_cents, currency)}
           </div>
           <div className="text-[11px] text-[#A39B8F] mt-1">After bills &amp; debt mins</div>
         </div>
 
-        <div className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-4 sm:p-5">
-          <div className="text-xs text-[#A39B8F]">Camp Pool</div>
-          <div className="text-lg sm:text-2xl font-bold font-mono-num mt-1">
+        <div className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-4 sm:p-5 transition hover:border-[#38332C]">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-[#A39B8F]">
+            Camp Pool
+          </div>
+          <div className="text-xl sm:text-2xl font-bold font-mono-num mt-1.5">
             {formatCurrency(overview.pool_funded_cents, currency)}
           </div>
           <div className="text-[11px] text-[#A39B8F] mt-1 font-mono-num">
@@ -153,9 +157,11 @@ export function OverviewView({
           </div>
         </div>
 
-        <div className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-4 sm:p-5">
-          <div className="text-xs text-[#A39B8F]">Trail Spend</div>
-          <div className="text-lg sm:text-2xl font-bold font-mono-num mt-1">
+        <div className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-4 sm:p-5 transition hover:border-[#38332C]">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-[#A39B8F]">
+            Trail Spend
+          </div>
+          <div className="text-xl sm:text-2xl font-bold font-mono-num mt-1.5">
             {formatCurrency(overview.spent_cents, currency)}
           </div>
           <div className="text-[11px] text-[#A39B8F] mt-1 font-mono-num">
@@ -163,9 +169,11 @@ export function OverviewView({
           </div>
         </div>
 
-        <div className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-4 sm:p-5">
-          <div className="text-xs text-[#A39B8F]">Unassigned</div>
-          <div className="text-lg sm:text-2xl font-bold font-mono-num mt-1">
+        <div className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-4 sm:p-5 transition hover:border-[#38332C]">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-[#A39B8F]">
+            Unassigned
+          </div>
+          <div className="text-xl sm:text-2xl font-bold font-mono-num mt-1.5">
             {formatCurrency(overview.unallocated_cents, currency)}
           </div>
           <div className="text-[11px] text-[#A39B8F] mt-1">Zero-based balance</div>
@@ -356,38 +364,98 @@ export function OverviewView({
               </div>
             </div>
 
-            <div className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-5 sm:p-6 space-y-3">
+            <div className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-5 sm:p-6 space-y-4">
               <h2 className="text-sm font-semibold">Top Spending Categories</h2>
               {trends.categories.length === 0 ? (
                 <div className="py-8 text-center text-xs text-[#A39B8F]">
                   No expenses logged for {trends.month_key} yet.
                 </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {trends.categories.map((cat) => (
-                    <div key={cat.name} className="space-y-1 text-xs">
-                      <div className="flex justify-between">
-                        <span className="text-[#F4EFE6] truncate pr-2">{cat.name}</span>
-                        <span className="font-mono-num text-[#A39B8F]">
-                          {formatCurrency(cat.total_cents, currency)}
+              ) : (() => {
+                const totalCatCents = Math.max(
+                  1,
+                  trends.categories.reduce((acc, c) => acc + c.total_cents, 0),
+                );
+                const donutColors = ['#1F7A5C', '#D49A56', '#3B82F6', '#9333EA', '#E06C6C', '#14B8A6'];
+                const radius = 38;
+                const circumference = 2 * Math.PI * radius;
+                let offset = 0;
+
+                return (
+                  <div className="flex flex-col sm:flex-row items-center gap-5">
+                    <div className="relative h-28 w-28 shrink-0">
+                      <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" aria-label="Category spending donut chart">
+                        <circle
+                          cx="50"
+                          cy="50"
+                          r={radius}
+                          fill="none"
+                          stroke="var(--td-elevated)"
+                          strokeWidth="12"
+                        />
+                        {trends.categories.slice(0, 6).map((cat, idx) => {
+                          const frac = cat.total_cents / totalCatCents;
+                          const segLen = frac * circumference;
+                          const segOffset = offset;
+                          offset += segLen;
+                          return (
+                            <circle
+                              key={cat.name}
+                              cx="50"
+                              cy="50"
+                              r={radius}
+                              fill="none"
+                              stroke={donutColors[idx % donutColors.length]}
+                              strokeWidth="12"
+                              strokeDasharray={`${segLen} ${circumference - segLen}`}
+                              strokeDashoffset={-segOffset}
+                            />
+                          );
+                        })}
+                      </svg>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                        <span className="text-[9px] uppercase tracking-wider text-[#A39B8F]">
+                          Total
+                        </span>
+                        <span className="text-[11px] font-bold font-mono-num">
+                          {formatCurrency(totalCatCents, currency).replace(/\.00$/, '')}
                         </span>
                       </div>
-                      <div className="h-1.5 rounded-full bg-[#141311] overflow-hidden">
-                        <div
-                          className={`h-full ${
-                            cat.bucket === 'needs'
-                              ? 'bg-[#5E9E7A]'
-                              : cat.bucket === 'wants'
-                                ? 'bg-[#D49A56]'
-                                : 'bg-sky-400'
-                          }`}
-                          style={{ width: `${Math.max(4, (cat.total_cents / maxCat) * 100)}%` }}
-                        />
-                      </div>
                     </div>
-                  ))}
-                </div>
-              )}
+
+                    <div className="flex-1 w-full space-y-2.5">
+                      {trends.categories.map((cat, idx) => {
+                        const color = donutColors[idx % donutColors.length];
+                        const pct = Math.round((cat.total_cents / totalCatCents) * 100);
+                        return (
+                          <div key={cat.name} className="space-y-1 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-2 text-[#F4EFE6] truncate">
+                                <span
+                                  className="h-2 w-2 rounded-full shrink-0"
+                                  style={{ backgroundColor: color }}
+                                />
+                                <span className="truncate">{cat.name}</span>
+                              </span>
+                              <span className="font-mono-num text-[#A39B8F] shrink-0">
+                                {formatCurrency(cat.total_cents, currency)} · {pct}%
+                              </span>
+                            </div>
+                            <div className="h-1.5 rounded-full bg-[#141311] overflow-hidden">
+                              <div
+                                className="h-full rounded-full"
+                                style={{
+                                  width: `${Math.max(4, (cat.total_cents / maxCat) * 100)}%`,
+                                  backgroundColor: color,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         );

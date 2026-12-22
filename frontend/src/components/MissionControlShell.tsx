@@ -18,6 +18,8 @@ import {
   Archive,
   Bell,
   LogOut,
+  Sun,
+  Moon,
   X,
 } from 'lucide-react';
 import {
@@ -58,6 +60,7 @@ import { LogoutConfirmModal } from './LogoutConfirmModal';
 import { NotificationDrawer } from './NotificationDrawer';
 import { InstallPromptBanner } from './InstallPromptBanner';
 import { getLocalMonthKey } from '../lib/datetime';
+import { getSavedColorMode, toggleColorMode, type ColorMode } from '../lib/appearance';
 
 type TabId = 'overview' | 'ledger' | 'budgets' | 'bills' | 'goals' | 'ventures' | 'quests' | 'money-date';
 
@@ -117,6 +120,7 @@ export function MissionControlShell({
   const [showSpaceModal, setShowSpaceModal] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [colorMode, setColorMode] = useState<ColorMode>(() => getSavedColorMode());
   const [fundTarget, setFundTarget] = useState<{ userId: string; name: string } | null>(null);
   const [showMoreDrawer, setShowMoreDrawer] = useState(false);
   const [isOnline, setIsOnline] = useState(() =>
@@ -358,6 +362,19 @@ export function MissionControlShell({
                     ? `Sync ${queuedCount}`
                     : 'Online'}
               </span>
+            </button>
+
+            <button
+              type="button"
+              aria-label={colorMode === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+              onClick={() => setColorMode((prev) => toggleColorMode(prev))}
+              className="p-2 rounded-xl bg-[#141311] border border-[#2E2A24] text-[#A39B8F] hover:text-[#F4EFE6] transition"
+            >
+              {colorMode === 'light' ? (
+                <Moon className="h-4 w-4" />
+              ) : (
+                <Sun className="h-4 w-4" />
+              )}
             </button>
 
             <button
