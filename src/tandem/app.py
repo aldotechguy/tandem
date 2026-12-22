@@ -200,7 +200,13 @@ async def run_scheduled_notifications(
         now = now.replace(tzinfo=UTC)
 
     users = await db.fetch_all("SELECT id, display_name, active_space_id FROM users")
-    stats = {"daily_sent": 0, "bill_alerts": 0, "money_date_alerts": 0, "push_sent": 0}
+    stats = {
+        "daily_sent": 0,
+        "bill_alerts": 0,
+        "money_date_alerts": 0,
+        "push_sent": 0,
+        "autopay_posted": 0,
+    }
 
     for u in users:
         uid = u["id"]
@@ -322,6 +328,76 @@ async def run_scheduled_notifications(
                 )
                 stats["push_sent"] += push_res["sent"]
                 stats["money_date_alerts"] += 1
+
+        # Auto-pay recurring bills (once per bill per local month on/after due_day)
+        space_row = await db.fetch_one(
+            "SELECT id, currency, status FROM spaces WHERE id = ?", (space_id,)
+        )
+        if space_row and space_row.get("status") != "closed":
+            _, last_day = calendar.monthrange(local_dt.year, local_dt.month)
+            autopay_bills = await db.fetch_all(
+                "SELECT * FROM bills WHERE space_id = ? AND autopay = 1", (space_id,)
+            )
+            for b in autopay_bills:
+                if b.get("last_paid_month_key") == month_key:
+                    continue
+                if local_dt.day < min(b["due_day"], last_day):
+                    continue
+                tx_id = str(uuid.uuid4())
+                now_iso = now.isoformat()
+                acct_id = b.get("account_id")
+                await db.execute(
+                    """
+                    INSERT INTO transactions (
+                        id, space_id, type, amount_cents, currency, title, category_id,
+                        actor_uid, account_id, paid_out_of_pocket, month_key, occurred_at,
+                        notes, created_at
+                    ) VALUES (?, ?, 'expense', ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+                    """,
+                    (
+                        tx_id,
+                        space_id,
+                        b["amount_cents"],
+                        space_row["currency"],
+                        f"Auto-Pay: {b['title']}",
+                        b.get("category_id"),
+                        b.get("created_by_uid") or uid,
+                        acct_id,
+                        month_key,
+                        now_iso,
+                        "autopay",
+                        now_iso,
+                    ),
+                )
+                if acct_id:
+                    await db.execute(
+                        "UPDATE accounts SET balance_cents = balance_cents - ?, updated_at = ? "
+                        "WHERE id = ? AND space_id = ?",
+                        (b["amount_cents"], now_iso, acct_id, space_id),
+                    )
+                await db.execute(
+                    "UPDATE bills SET last_paid_month_key = ? WHERE id = ?",
+                    (month_key, b["id"]),
+                )
+                await _create_notification(
+                    db,
+                    user_id=uid,
+                    space_id=space_id,
+                    notif_type="bill_due",
+                    title=f"Auto-paid: {b['title']}",
+                    body=f"Recurring Camp Upkeep bill logged automatically for {month_key}.",
+                )
+                push_res = await dispatch_push_to_user(
+                    db,
+                    user_id=uid,
+                    title=f"Auto-paid: {b['title']}",
+                    body=f"Recurring Camp Upkeep bill logged automatically for {month_key}.",
+                    vapid_public_key=vapid_public_key,
+                    vapid_private_key=vapid_private_key,
+                    vapid_subject=vapid_subject,
+                )
+                stats["push_sent"] += push_res["sent"]
+                stats["autopay_posted"] += 1
 
     return stats
 
@@ -771,6 +847,107 @@ def create_app(
             (next_space_id, user["id"]),
         )
         return json_response({"exited_space_id": space_id, "active_space_id": next_space_id})
+
+    async def update_space_settings(req: RequestContext) -> ResponsePayload:
+        user = await current_user(req)
+        space_id = await _require_active_space_id(user, require_open=True)
+        member = await db.fetch_one(
+            "SELECT pool_role FROM members WHERE space_id = ? AND user_id = ?",
+            (space_id, user["id"]),
+        )
+        if not member or member["pool_role"] != "contributor":
+            raise APIError(403, "Only Contributors can update space settings")
+        space = await db.fetch_one("SELECT * FROM spaces WHERE id = ?", (space_id,))
+        if space is None:
+            raise APIError(404, "Space not found")
+        data = req.json()
+
+        name = space["name"]
+        if "name" in data and data["name"] is not None:
+            name = require_str(data, "name", min_len=1, max_len=80).strip()
+            if not name:
+                raise APIError(422, "name cannot be empty")
+
+        monthly_pool_target_cents = space["monthly_pool_target_cents"]
+        if "monthly_pool_target_cents" in data and data["monthly_pool_target_cents"] is not None:
+            monthly_pool_target_cents = require_int(
+                data, "monthly_pool_target_cents", min_val=0, max_val=MAX_CENTS
+            )
+
+        needs_pct = (
+            require_int(data, "needs_target_pct", min_val=0, max_val=100)
+            if "needs_target_pct" in data and data["needs_target_pct"] is not None
+            else space["needs_target_pct"]
+        )
+        wants_pct = (
+            require_int(data, "wants_target_pct", min_val=0, max_val=100)
+            if "wants_target_pct" in data and data["wants_target_pct"] is not None
+            else space["wants_target_pct"]
+        )
+        future_pct = (
+            require_int(data, "future_target_pct", min_val=0, max_val=100)
+            if "future_target_pct" in data and data["future_target_pct"] is not None
+            else space["future_target_pct"]
+        )
+        if needs_pct + wants_pct + future_pct != 100:
+            raise APIError(422, "Target split percentages must sum to 100")
+
+        fx_rates_json = space["fx_rates_json"]
+        if "fx_rates" in data and data["fx_rates"] is not None:
+            raw_fx = data["fx_rates"]
+            if not isinstance(raw_fx, dict):
+                raise APIError(422, "fx_rates must be an object mapping currency codes to rates")
+            cleaned_fx: dict[str, float] = {}
+            for code, rate in raw_fx.items():
+                try:
+                    c = validate_currency(str(code))
+                    r = float(rate)
+                except (TypeError, ValueError) as exc:
+                    raise APIError(422, f"Invalid FX rate for {code}") from exc
+                if r <= 0:
+                    raise APIError(422, f"FX rate for {c} must be greater than 0")
+                cleaned_fx[c] = r
+            fx_rates_json = json.dumps(cleaned_fx)
+
+        await db.execute(
+            """
+            UPDATE spaces
+            SET name = ?, monthly_pool_target_cents = ?, needs_target_pct = ?,
+                wants_target_pct = ?, future_target_pct = ?, fx_rates_json = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                name,
+                monthly_pool_target_cents,
+                needs_pct,
+                wants_pct,
+                future_pct,
+                fx_rates_json,
+                _now_iso(),
+                space_id,
+            ),
+        )
+        updated = await _space_bundle(db, space_id)
+        await _record_audit(
+            space_id,
+            user,
+            "space",
+            space_id,
+            "update",
+            f"Updated Basecamp settings ({name})",
+            before={
+                "name": space["name"],
+                "monthly_pool_target_cents": space["monthly_pool_target_cents"],
+            },
+            after={
+                "name": name,
+                "monthly_pool_target_cents": monthly_pool_target_cents,
+                "needs_target_pct": needs_pct,
+                "wants_target_pct": wants_pct,
+                "future_target_pct": future_pct,
+            },
+        )
+        return json_response(updated)
 
     async def close_space(req: RequestContext) -> ResponsePayload:
         user = await current_user(req)
@@ -2401,6 +2578,7 @@ def create_app(
     app.add_route("POST", "/api/spaces", create_space)
     app.add_route("POST", "/api/spaces/join", join_space)
     app.add_route("GET", "/api/spaces/current", get_current_space)
+    app.add_route("PATCH", "/api/spaces/current", update_space_settings)
     app.add_route("POST", "/api/spaces/current/exit", exit_space)
     app.add_route("POST", "/api/spaces/current/close", close_space)
     app.add_route("DELETE", "/api/spaces/current", delete_space)
