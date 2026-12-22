@@ -8,6 +8,7 @@ import { parseBankAlert } from '../lib/bankAlert';
 interface Props {
   currency: CurrencyCode;
   monthKey: string;
+  initialDate?: string;
   accounts: Account[];
   budgets: BudgetItem[];
   onClose: () => void;
@@ -29,6 +30,7 @@ const QUICK_CHIPS: Array<{
 export function AddEntryModal({
   currency,
   monthKey,
+  initialDate,
   accounts,
   budgets,
   onClose,
@@ -37,7 +39,9 @@ export function AddEntryModal({
   const [type, setType] = useState<TransactionType>('expense');
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
-  const [occurredDate, setOccurredDate] = useState(() => getLocalDateInputValue());
+  const [occurredDate, setOccurredDate] = useState(
+    () => initialDate || getLocalDateInputValue(),
+  );
   const [categoryId, setCategoryId] = useState(budgets[0]?.id ?? '');
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? '');
   const [showAlertParser, setShowAlertParser] = useState(false);

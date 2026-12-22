@@ -175,6 +175,7 @@ export interface GoalItem {
   title: string;
   target_cents: number;
   current_cents: number;
+  target_date?: string | null;
   monthly_target_cents: number;
   status: string;
   created_by_uid?: string | null;
@@ -217,6 +218,7 @@ export interface VentureItem {
   realized_return_cents: number;
   current_valuation_cents: number;
   start_date: string;
+  target_exit_date?: string | null;
   metrics: VentureMetrics;
   created_by_uid?: string | null;
 }
