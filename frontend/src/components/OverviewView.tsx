@@ -1,7 +1,17 @@
 import { useState } from 'react';
-import { BarChart3, Check, Copy, Flame, Trophy } from 'lucide-react';
+import { BarChart3, CalendarDays, Check, Copy, Flame, LayoutDashboard, Trophy } from 'lucide-react';
 import { formatCurrency, type CurrencyCode } from '../lib/currency';
-import type { GamificationData, OverviewData, TrendsData } from '../lib/api';
+import type {
+  BillItem,
+  DebtItem,
+  GamificationData,
+  GoalItem,
+  OverviewData,
+  TransactionItem,
+  TrendsData,
+  VentureItem,
+} from '../lib/api';
+import { BasecampCalendar } from './BasecampCalendar';
 
 interface Props {
   currency: CurrencyCode;
@@ -9,7 +19,14 @@ interface Props {
   gamification?: GamificationData | null;
   trends?: TrendsData | null;
   inviteCode?: string;
+  monthKey?: string;
+  transactions?: TransactionItem[];
+  bills?: BillItem[];
+  goals?: GoalItem[];
+  debts?: DebtItem[];
+  ventures?: VentureItem[];
   onFundPartner?: (userId: string, displayName: string) => void;
+  onLogForDate?: (dateStr: string) => void;
 }
 
 export function OverviewView({
@@ -18,8 +35,16 @@ export function OverviewView({
   gamification,
   trends,
   inviteCode,
+  monthKey,
+  transactions = [],
+  bills = [],
+  goals = [],
+  debts = [],
+  ventures = [],
   onFundPartner,
+  onLogForDate,
 }: Props) {
+  const [viewMode, setViewMode] = useState<'summary' | 'calendar'>('summary');
   const [copiedInvite, setCopiedInvite] = useState(false);
   const { burn_rate, bucket_ratio, partner_funding } = overview;
   const paceLabel =
@@ -37,6 +62,46 @@ export function OverviewView({
 
   return (
     <div className="space-y-5">
+      <div className="inline-flex p-1 bg-[#1C1A17] border border-[#2E2A24] rounded-xl text-xs">
+        <button
+          type="button"
+          onClick={() => setViewMode('summary')}
+          className={`px-3.5 py-1.5 rounded-lg font-medium inline-flex items-center gap-1.5 transition ${
+            viewMode === 'summary'
+              ? 'bg-[#24211D] text-[#72B58F] border border-[#38332C]'
+              : 'text-[#A39B8F] hover:text-[#F4EFE6]'
+          }`}
+        >
+          <LayoutDashboard className="h-3.5 w-3.5" />
+          Summary
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode('calendar')}
+          className={`px-3.5 py-1.5 rounded-lg font-medium inline-flex items-center gap-1.5 transition ${
+            viewMode === 'calendar'
+              ? 'bg-[#24211D] text-[#D49A56] border border-[#38332C]'
+              : 'text-[#A39B8F] hover:text-[#F4EFE6]'
+          }`}
+        >
+          <CalendarDays className="h-3.5 w-3.5" />
+          Calendar
+        </button>
+      </div>
+
+      {viewMode === 'calendar' ? (
+        <BasecampCalendar
+          currency={currency}
+          monthKey={monthKey || overview.month_key}
+          transactions={transactions}
+          bills={bills}
+          goals={goals}
+          debts={debts}
+          ventures={ventures}
+          onLogForDate={onLogForDate}
+        />
+      ) : (
+        <>
       {gamification && (
         <div className="bg-[#1C1A17] border border-[#2E2A24] rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1.5">
@@ -327,6 +392,8 @@ export function OverviewView({
           </div>
         );
       })()}
+        </>
+      )}
     </div>
   );
 }
