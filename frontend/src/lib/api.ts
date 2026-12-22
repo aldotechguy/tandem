@@ -119,6 +119,22 @@ export interface CategoryBreakdownItem {
   total_cents: number;
 }
 
+export interface TransactionReaction {
+  tx_id: string;
+  user_id: string;
+  emoji: '👍' | '❤️' | '👏' | '🤔';
+  created_at: string;
+}
+
+export interface TransactionComment {
+  id: string;
+  tx_id: string;
+  user_id: string;
+  author_name: string;
+  body: string;
+  created_at: string;
+}
+
 export interface TrendsData {
   month_key: string;
   series: TrendPoint[];
@@ -428,6 +444,23 @@ export const api = {
   deleteReceipt: (txId: string) =>
     apiFetch<{ transaction: TransactionItem }>(`/api/transactions/${txId}/receipt`, {
       method: 'DELETE',
+    }),
+  getTransactionEngagement: (txId: string) =>
+    apiFetch<{ reactions: TransactionReaction[]; comments: TransactionComment[] }>(
+      `/api/transactions/${txId}/engagement`,
+    ),
+  toggleTransactionReaction: (txId: string, emoji: '👍' | '❤️' | '👏' | '🤔') =>
+    apiFetch<{ toggled: 'added' | 'removed'; reactions: TransactionReaction[] }>(
+      `/api/transactions/${txId}/reactions`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ emoji }),
+      },
+    ),
+  addTransactionComment: (txId: string, body: string) =>
+    apiFetch<{ comment: TransactionComment }>(`/api/transactions/${txId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({ body }),
     }),
   getAccounts: () => cachedGet<{ accounts: Account[] }>('accounts', '/api/accounts'),
   getBudgets: () => cachedGet<{ budgets: BudgetItem[] }>('budgets', '/api/budgets'),
