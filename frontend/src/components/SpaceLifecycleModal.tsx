@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Archive, Download, LogOut, Trash2, X } from 'lucide-react';
+import { Archive, Download, LogOut, Save, Trash2, X } from 'lucide-react';
 import { api, type PoolRole, type Space, type SpaceBundle } from '../lib/api';
+import { parseMajorToCents } from '../lib/currency';
 
 interface Props {
   space: Space;
@@ -20,11 +21,69 @@ export function SpaceLifecycleModal({
   const [confirmName, setConfirmName] = useState('');
   const [confirmExit, setConfirmExit] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
+  const [spaceName, setSpaceName] = useState(space.name);
+  const [poolTarget, setPoolTarget] = useState(() =>
+    String(Math.round((space.monthly_pool_target_cents ?? 0) / 100)),
+  );
+  const [needsPct, setNeedsPct] = useState(String(space.needs_target_pct ?? 50));
+  const [wantsPct, setWantsPct] = useState(String(space.wants_target_pct ?? 30));
+  const [futurePct, setFuturePct] = useState(String(space.future_target_pct ?? 20));
+  const [fxText, setFxText] = useState(() => {
+    try {
+      const parsed = JSON.parse(space.fx_rates_json || '{}') as Record<string, number>;
+      return Object.entries(parsed)
+        .map(([k, v]) => `${k}=${v}`)
+        .join(', ');
+    } catch {
+      return '';
+    }
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [settingsMsg, setSettingsMsg] = useState<string | null>(null);
 
   const isContributor = poolRole === 'contributor';
   const isClosed = space.status === 'closed';
+
+  async function handleSaveSettings(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSettingsMsg(null);
+    const n = Number(needsPct);
+    const w = Number(wantsPct);
+    const f = Number(futurePct);
+    if (n + w + f !== 100) {
+      setError('Target split percentages must sum to 100.');
+      return;
+    }
+    const fx_rates: Record<string, number> = {};
+    if (fxText.trim()) {
+      for (const pair of fxText.split(',')) {
+        const [code, val] = pair.split('=').map((s) => s.trim());
+        const num = Number(val);
+        if (code && Number.isFinite(num) && num > 0) {
+          fx_rates[code.toUpperCase()] = num;
+        }
+      }
+    }
+    setBusy(true);
+    try {
+      const bundle = await api.updateSpaceSettings({
+        name: spaceName.trim(),
+        monthly_pool_target_cents: parseMajorToCents(poolTarget || '0'),
+        needs_target_pct: n,
+        wants_target_pct: w,
+        future_target_pct: f,
+        ...(Object.keys(fx_rates).length > 0 ? { fx_rates } : {}),
+      });
+      onSpaceUpdated(bundle);
+      setSettingsMsg('Basecamp settings saved!');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save settings');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleExit() {
     setError(null);
@@ -88,6 +147,91 @@ export function SpaceLifecycleModal({
           <div className="p-3 rounded-xl bg-[#C95D5D]/10 border border-[#C95D5D]/30 text-xs text-[#D97575]">
             {error}
           </div>
+        )}
+
+        {settingsMsg && (
+          <div className="p-3 rounded-xl bg-[#5E9E7A]/10 border border-[#5E9E7A]/30 text-xs text-[#72B58F]">
+            {settingsMsg}
+          </div>
+        )}
+
+        {/* Editable Space Settings (Contributors only, active spaces) */}
+        {isContributor && !isClosed && (
+          <form
+            onSubmit={handleSaveSettings}
+            className="p-4 rounded-xl bg-[#141311] border border-[#2E2A24] space-y-3 text-xs"
+          >
+            <div className="font-semibold text-sm flex items-center gap-2">
+              <Save className="h-4 w-4 text-[#72B58F]" />
+              Basecamp Settings
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[#A39B8F] mb-1">Basecamp Name</label>
+                <input
+                  aria-label="Basecamp name"
+                  value={spaceName}
+                  onChange={(e) => setSpaceName(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-lg bg-[#1C1A17] border border-[#2E2A24]"
+                />
+              </div>
+              <div>
+                <label className="block text-[#A39B8F] mb-1">Monthly Pool Target</label>
+                <input
+                  aria-label="Monthly pool target"
+                  value={poolTarget}
+                  onChange={(e) => setPoolTarget(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-lg bg-[#1C1A17] border border-[#2E2A24] font-mono-num"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-[#A39B8F] mb-1">Needs %</label>
+                <input
+                  type="number"
+                  value={needsPct}
+                  onChange={(e) => setNeedsPct(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#1C1A17] border border-[#2E2A24] font-mono-num"
+                />
+              </div>
+              <div>
+                <label className="block text-[#A39B8F] mb-1">Wants %</label>
+                <input
+                  type="number"
+                  value={wantsPct}
+                  onChange={(e) => setWantsPct(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#1C1A17] border border-[#2E2A24] font-mono-num"
+                />
+              </div>
+              <div>
+                <label className="block text-[#A39B8F] mb-1">Future %</label>
+                <input
+                  type="number"
+                  value={futurePct}
+                  onChange={(e) => setFuturePct(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#1C1A17] border border-[#2E2A24] font-mono-num"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[#A39B8F] mb-1">FX Rates (e.g. USD=1600, GBP=2000)</label>
+              <input
+                aria-label="FX rates"
+                value={fxText}
+                onChange={(e) => setFxText(e.target.value)}
+                placeholder="USD=1600, GBP=2000"
+                className="w-full px-2.5 py-2 rounded-lg bg-[#1C1A17] border border-[#2E2A24] font-mono-num"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={busy}
+              className="px-3.5 py-2 rounded-xl bg-[#5E9E7A] text-[#141311] font-semibold"
+            >
+              Save Settings
+            </button>
+          </form>
         )}
 
         {/* Exit Basecamp */}
