@@ -462,6 +462,7 @@ export function MissionControlShell({
               auditLogs={auditLogs}
               accounts={accounts}
               budgets={overview.budgets}
+              members={members}
               currentUserId={user.id}
               onRefresh={refreshData}
             />
