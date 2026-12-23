@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ClipboardPaste, Sparkles, X } from 'lucide-react';
 import { api, type Account, type BudgetItem, type TransactionType } from '../lib/api';
-import { parseMajorToCents, type CurrencyCode } from '../lib/currency';
+import { formatCurrency, parseMajorToCents, type CurrencyCode } from '../lib/currency';
 import { getLocalDateInputValue, localDateToUtcIso } from '../lib/datetime';
 import { parseBankAlert } from '../lib/bankAlert';
 
@@ -9,6 +9,7 @@ interface Props {
   currency: CurrencyCode;
   monthKey: string;
   initialDate?: string;
+  currentUserId?: string;
   accounts: Account[];
   budgets: BudgetItem[];
   onClose: () => void;
@@ -31,6 +32,7 @@ export function AddEntryModal({
   currency,
   monthKey,
   initialDate,
+  currentUserId,
   accounts,
   budgets,
   onClose,
@@ -43,11 +45,23 @@ export function AddEntryModal({
     () => initialDate || getLocalDateInputValue(),
   );
   const [categoryId, setCategoryId] = useState(budgets[0]?.id ?? '');
-  const [accountId, setAccountId] = useState(accounts[0]?.id ?? '');
+  const sharedPoolAcct = accounts.find((a) => a.is_shared === 1) ?? accounts[0];
+  const myWalletAcct = currentUserId
+    ? accounts.find((a) => a.owner_uid === currentUserId)
+    : undefined;
+  const [accountId, setAccountId] = useState(sharedPoolAcct?.id ?? '');
+  const [depositSource, setDepositSource] = useState<'external' | 'my_wallet'>('external');
   const [showAlertParser, setShowAlertParser] = useState(false);
   const [alertText, setAlertText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const amountCentsPreview = parseMajorToCents(amount);
+  const willOverdrawWallet =
+    type === 'pool_deposit' &&
+    depositSource === 'my_wallet' &&
+    myWalletAcct &&
+    amountCentsPreview > 0 &&
+    amountCentsPreview > myWalletAcct.balance_cents;
 
   function handleParseAlert() {
     setError(null);
@@ -91,13 +105,21 @@ export function AddEntryModal({
     }
     setSubmitting(true);
     try {
+      const targetAcctId =
+        type === 'pool_deposit' && depositSource === 'my_wallet'
+          ? sharedPoolAcct?.id || accountId || null
+          : accountId || null;
       const res = await api.createTransaction({
         type,
         amount_cents: amountCents,
         currency,
         title: title.trim(),
         category_id: type === 'expense' ? categoryId || null : null,
-        account_id: accountId || null,
+        account_id: targetAcctId,
+        source_account_id:
+          type === 'pool_deposit' && depositSource === 'my_wallet' && myWalletAcct
+            ? myWalletAcct.id
+            : null,
         month_key: occurredDate.slice(0, 7) || monthKey,
         occurred_at: localDateToUtcIso(occurredDate),
       });
@@ -248,7 +270,42 @@ export function AddEntryModal({
             </div>
           )}
 
-          {accounts.length > 0 && (
+          {type === 'pool_deposit' && myWalletAcct && (
+            <div className="space-y-2">
+              <label className="block text-xs text-[#A39B8F]">Funding Source</label>
+              <div className="grid grid-cols-2 gap-2 p-1 bg-[#141311] border border-[#2E2A24] rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setDepositSource('external')}
+                  className={`py-2 text-xs font-semibold rounded-lg ${
+                    depositSource === 'external'
+                      ? 'bg-[#24211D] text-[#D49A56] border border-[#38332C]'
+                      : 'text-[#A39B8F]'
+                  }`}
+                >
+                  External Income
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDepositSource('my_wallet')}
+                  className={`py-2 text-xs font-semibold rounded-lg ${
+                    depositSource === 'my_wallet'
+                      ? 'bg-[#24211D] text-[#72B58F] border border-[#38332C]'
+                      : 'text-[#A39B8F]'
+                  }`}
+                >
+                  From My Wallet ({formatCurrency(myWalletAcct.balance_cents, currency)})
+                </button>
+              </div>
+              {willOverdrawWallet && (
+                <div className="p-2.5 rounded-xl bg-[#D49A56]/10 border border-[#D49A56]/30 text-[11px] text-[#E0AD6E]">
+                  Heads up: this deposit will make your Personal Wallet balance negative.
+                </div>
+              )}
+            </div>
+          )}
+
+          {accounts.length > 0 && !(type === 'pool_deposit' && depositSource === 'my_wallet') && (
             <div>
               <label className="block text-xs text-[#A39B8F] mb-1">Account</label>
               <select

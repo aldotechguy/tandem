@@ -1221,7 +1221,7 @@ def create_app(
 
         data = req.json()
         amount_cents = require_int(data, "amount_cents", gt_val=0, max_val=MAX_CENTS)
-        source = require_enum(data, "source", {"pool", "external"}, default="pool")
+        source = require_enum(data, "source", {"pool", "external", "my_wallet"}, default="pool")
         month_key = require_month_key(data, "month_key")
         note = require_str(data, "note", default="", max_len=200).strip()
 
@@ -1232,6 +1232,7 @@ def create_app(
         )
 
         now = _now_iso()
+        notes_meta = f"source={source};target_uid={target_uid}"
         if source == "pool":
             pool_acct = await db.fetch_one(
                 "SELECT * FROM accounts WHERE space_id = ? AND is_shared = 1 LIMIT 1",
@@ -1243,6 +1244,21 @@ def create_app(
                     "WHERE id = ?",
                     (amount_cents, now, pool_acct["id"]),
                 )
+        elif source == "my_wallet":
+            if target_uid == user["id"]:
+                raise APIError(422, "Cannot transfer from your wallet to the same wallet")
+            sender_wallet = await ensure_partner_wallet(
+                db, space_id, user["id"], user["display_name"], currency
+            )
+            await db.execute(
+                "UPDATE accounts SET balance_cents = balance_cents - ?, updated_at = ? "
+                "WHERE id = ?",
+                (amount_cents, now, sender_wallet["id"]),
+            )
+            notes_meta = (
+                f"source=my_wallet;from_uid={user['id']};"
+                f"from_wallet_id={sender_wallet['id']};target_uid={target_uid}"
+            )
 
         await db.execute(
             "UPDATE accounts SET balance_cents = balance_cents + ?, updated_at = ? WHERE id = ?",
@@ -1268,7 +1284,7 @@ def create_app(
                 1 if source == "external" else 0,
                 month_key,
                 now,
-                f"source={source};target_uid={target_uid}",
+                notes_meta,
                 now,
             ),
         )
@@ -1455,6 +1471,7 @@ def create_app(
         title = require_str(data, "title", min_len=1, max_len=120).strip()
         category_id = optional_str(data, "category_id")
         account_id = optional_str(data, "account_id")
+        source_account_id = optional_str(data, "source_account_id")
         paid_out_of_pocket = require_bool(data, "paid_out_of_pocket", default=False)
         month_key = require_month_key(data, "month_key")
         raw_occurred = optional_str(data, "occurred_at")
@@ -1462,6 +1479,11 @@ def create_app(
         if raw_occurred and len(raw_occurred) >= 7 and raw_occurred[4] == "-":
             month_key = raw_occurred[:7]
         notes = require_str(data, "notes", default="", max_len=500)
+        if tx_type == "pool_deposit" and source_account_id:
+            if source_account_id == account_id:
+                raise APIError(422, "Source and destination account must differ")
+            tag = f"source_account_id={source_account_id}"
+            notes = f"{notes};{tag}" if notes else tag
 
         tx_id = str(uuid.uuid4())
         now = _now_iso()
@@ -1495,6 +1517,12 @@ def create_app(
                 "UPDATE accounts SET balance_cents = balance_cents + ?, updated_at = ? "
                 "WHERE id = ? AND space_id = ?",
                 (delta, now, account_id, space_id),
+            )
+        if tx_type == "pool_deposit" and source_account_id and not paid_out_of_pocket:
+            await db.execute(
+                "UPDATE accounts SET balance_cents = balance_cents - ?, updated_at = ? "
+                "WHERE id = ? AND space_id = ?",
+                (amount_cents, now, source_account_id, space_id),
             )
         await _award_xp_and_streak(space_id, user["id"], tx_type)
         tx = await db.fetch_one("SELECT * FROM transactions WHERE id = ?", (tx_id,))
@@ -1546,6 +1574,17 @@ def create_app(
                         "WHERE id = ?",
                         (amt, now, pool_acct["id"]),
                     )
+            notes_str = tx.get("notes") or ""
+            for key_name in ("from_wallet_id", "source_account_id"):
+                token = f"{key_name}="
+                if token in notes_str:
+                    src_id = notes_str.split(token, 1)[1].split(";", 1)[0].strip()
+                    if src_id:
+                        await db.execute(
+                            "UPDATE accounts SET balance_cents = balance_cents - ?, updated_at = ? "
+                            "WHERE id = ? AND space_id = ?",
+                            (amt, now, src_id, space_id),
+                        )
 
         goal_id = tx.get("linked_goal_id")
         if goal_id:

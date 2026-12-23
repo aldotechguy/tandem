@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { Wallet, X } from 'lucide-react';
 import { api } from '../lib/api';
-import { parseMajorToCents, type CurrencyCode } from '../lib/currency';
+import { formatCurrency, parseMajorToCents, type CurrencyCode } from '../lib/currency';
 
 interface Props {
   currency: CurrencyCode;
   monthKey: string;
   targetUserId: string;
   targetName: string;
+  currentUserId?: string;
+  myWalletBalanceCents?: number;
   onClose: () => void;
   onSaved: (message: string) => void;
 }
@@ -17,14 +19,20 @@ export function FundPartnerModal({
   monthKey,
   targetUserId,
   targetName,
+  currentUserId,
+  myWalletBalanceCents = 0,
   onClose,
   onSaved,
 }: Props) {
-  const [source, setSource] = useState<'pool' | 'external'>('pool');
+  const [source, setSource] = useState<'pool' | 'external' | 'my_wallet'>('pool');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const canUseMyWallet = Boolean(currentUserId && targetUserId !== currentUserId);
+  const amountCentsPreview = parseMajorToCents(amount);
+  const willOverdrawWallet =
+    source === 'my_wallet' && amountCentsPreview > 0 && amountCentsPreview > myWalletBalanceCents;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -74,11 +82,13 @@ export function FundPartnerModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-2 p-1 bg-[#141311] border border-[#2E2A24] rounded-xl">
+          <div
+            className={`grid ${canUseMyWallet ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5 p-1 bg-[#141311] border border-[#2E2A24] rounded-xl`}
+          >
             <button
               type="button"
               onClick={() => setSource('pool')}
-              className={`py-2.5 text-xs font-semibold rounded-lg ${
+              className={`py-2.5 px-2 text-xs font-semibold rounded-lg ${
                 source === 'pool'
                   ? 'bg-[#24211D] text-[#72B58F] border border-[#38332C]'
                   : 'text-[#A39B8F]'
@@ -86,10 +96,23 @@ export function FundPartnerModal({
             >
               From Shared Pool
             </button>
+            {canUseMyWallet && (
+              <button
+                type="button"
+                onClick={() => setSource('my_wallet')}
+                className={`py-2.5 px-2 text-xs font-semibold rounded-lg ${
+                  source === 'my_wallet'
+                    ? 'bg-[#24211D] text-sky-400 border border-[#38332C]'
+                    : 'text-[#A39B8F]'
+                }`}
+              >
+                From My Wallet
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setSource('external')}
-              className={`py-2.5 text-xs font-semibold rounded-lg ${
+              className={`py-2.5 px-2 text-xs font-semibold rounded-lg ${
                 source === 'external'
                   ? 'bg-[#24211D] text-[#D49A56] border border-[#38332C]'
                   : 'text-[#A39B8F]'
@@ -102,8 +125,16 @@ export function FundPartnerModal({
           <p className="text-[11px] text-[#A39B8F]">
             {source === 'pool'
               ? 'Moves cash from your Shared Pool into this Personal Wallet.'
-              : 'Adds outside income directly to this Personal Wallet without reducing the Shared Pool.'}
+              : source === 'my_wallet'
+                ? `Moves cash from your Personal Wallet (${formatCurrency(myWalletBalanceCents, currency)}) to ${targetName}'s Wallet.`
+                : 'Adds outside income directly to this Personal Wallet without reducing the Shared Pool.'}
           </p>
+
+          {willOverdrawWallet && (
+            <div className="p-2.5 rounded-xl bg-[#D49A56]/10 border border-[#D49A56]/30 text-[11px] text-[#E0AD6E]">
+              Heads up: this transfer will make your Personal Wallet balance negative.
+            </div>
+          )}
 
           <div>
             <label className="block text-xs text-[#A39B8F] mb-1">Amount ({currency})</label>

@@ -790,6 +790,7 @@ export function MissionControlShell({
           currency={space.currency}
           monthKey={monthKey}
           initialDate={addModalDate}
+          currentUserId={user.id}
           accounts={accounts}
           budgets={overview.budgets}
           onClose={() => {
@@ -819,6 +820,10 @@ export function MissionControlShell({
           monthKey={monthKey}
           targetUserId={fundTarget.userId}
           targetName={fundTarget.name}
+          currentUserId={user.id}
+          myWalletBalanceCents={
+            accounts.find((a) => a.owner_uid === user.id)?.balance_cents ?? 0
+          }
           onClose={() => setFundTarget(null)}
           onSaved={(msg) => refreshData(msg)}
         />
