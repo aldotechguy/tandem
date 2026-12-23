@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Download, History, MessageCircle, Paperclip, Pencil, Search } from 'lucide-react';
 import {
   api,
@@ -22,6 +22,8 @@ interface Props {
   budgets?: BudgetItem[];
   members?: Member[];
   currentUserId?: string;
+  focusedTxId?: string | null;
+  onClearFocusedTx?: () => void;
   onRefresh?: (toast?: string) => void;
 }
 
@@ -34,6 +36,8 @@ export function LedgerView({
   budgets = [],
   members = [],
   currentUserId,
+  focusedTxId,
+  onClearFocusedTx,
   onRefresh,
 }: Props) {
   const [tab, setTab] = useState<'entries' | 'audit'>('entries');
@@ -41,6 +45,20 @@ export function LedgerView({
   const [filterType, setFilterType] = useState<'all' | 'expense' | 'pool_deposit'>('all');
   const [editingTx, setEditingTx] = useState<TransactionItem | null>(null);
   const [engagingTx, setEngagingTx] = useState<TransactionItem | null>(null);
+
+  useEffect(() => {
+    if (!focusedTxId) return;
+    const target = transactions.find((tx) => tx.id === focusedTxId);
+    if (!target) return;
+    const canEdit = !target.actor_uid || !currentUserId || target.actor_uid === currentUserId;
+    setTab('entries');
+    if (canEdit) {
+      setEditingTx(target);
+    } else {
+      setEngagingTx(target);
+    }
+    onClearFocusedTx?.();
+  }, [focusedTxId, transactions, currentUserId, onClearFocusedTx]);
 
   const filtered = transactions.filter((tx) => {
     if (filterType !== 'all' && tx.type !== filterType) return false;

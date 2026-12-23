@@ -116,6 +116,7 @@ export function MissionControlShell({
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [addModalDate, setAddModalDate] = useState<string | undefined>(undefined);
+  const [focusedTxId, setFocusedTxId] = useState<string | null>(null);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showSpaceModal, setShowSpaceModal] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -203,6 +204,106 @@ export function MissionControlShell({
       window.location.assign(ACCESS_LOGOUT_PATH);
     }
   }, []);
+
+  const applyDeepLinkUrl = useCallback(
+    async (rawUrl: string) => {
+      if (!rawUrl || typeof window === 'undefined') return;
+      let parsed: URL;
+      try {
+        parsed = new URL(rawUrl, window.location.origin);
+      } catch {
+        return;
+      }
+      const targetSpace = parsed.searchParams.get('space');
+      const targetMonth = parsed.searchParams.get('month');
+      const targetTab = parsed.searchParams.get('tab') as TabId | null;
+      const targetTx = parsed.searchParams.get('tx');
+      const action = parsed.searchParams.get('action');
+
+      if (targetSpace && targetSpace !== space.id) {
+        await onSwitchSpace(targetSpace).catch(() => undefined);
+      }
+      if (targetMonth && /^\d{4}-\d{2}$/.test(targetMonth)) {
+        setMonthKey(targetMonth);
+      }
+      if (targetTab && NAV_ITEMS.some((i) => i.id === targetTab)) {
+        setActiveTab(targetTab);
+      }
+      if (action === 'quick-log') {
+        setShowAddModal(true);
+      }
+      if (targetTx) {
+        setActiveTab('ledger');
+        setFocusedTxId(targetTx);
+      }
+    },
+    [space.id, onSwitchSpace],
+  );
+
+  const handleOpenNotification = useCallback(
+    async (n: NotificationItem) => {
+      setShowNotifications(false);
+      if (n.target_url) {
+        await applyDeepLinkUrl(n.target_url);
+        if (n.entity_type === 'transaction' && n.entity_id) {
+          const exists =
+            transactions.some((tx) => tx.id === n.entity_id) ||
+            (n.month_key && n.month_key !== monthKey);
+          if (!exists) {
+            showToast('Item no longer exists');
+          }
+        }
+        return;
+      }
+
+      // Smart fallback for older notifications created before deep-link metadata
+      if (n.space_id && n.space_id !== space.id) {
+        await onSwitchSpace(n.space_id).catch(() => undefined);
+      }
+      if (n.type === 'daily_reminder') {
+        setShowAddModal(true);
+      } else if (n.type === 'money_date') {
+        setActiveTab('money-date');
+      } else if (n.type === 'bill_due') {
+        setActiveTab('bills');
+      } else if (n.type === 'partner_activity') {
+        if (n.title.toLowerCase().includes('high-five')) {
+          setActiveTab('quests');
+        } else {
+          setActiveTab('ledger');
+          const match = transactions.find(
+            (tx) =>
+              n.body.toLowerCase().includes(tx.title.toLowerCase()) ||
+              n.title.toLowerCase().includes(tx.title.toLowerCase()),
+          );
+          if (match) {
+            setFocusedTxId(match.id);
+          } else {
+            showToast('Opened Campfire Log');
+          }
+        }
+      }
+    },
+    [applyDeepLinkUrl, transactions, monthKey, space.id, onSwitchSpace, showToast],
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.location.search) {
+      applyDeepLinkUrl(window.location.href).catch(() => undefined);
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+    if ('serviceWorker' in navigator) {
+      const onSwMessage = (event: MessageEvent) => {
+        if (event.data?.type === 'NOTIFICATION_CLICK' && event.data?.url) {
+          applyDeepLinkUrl(String(event.data.url)).catch(() => undefined);
+        }
+      };
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+      return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+    }
+    return undefined;
+  }, [applyDeepLinkUrl]);
 
   useEffect(() => {
     refreshData().catch(() => undefined);
@@ -464,6 +565,8 @@ export function MissionControlShell({
               budgets={overview.budgets}
               members={members}
               currentUserId={user.id}
+              focusedTxId={focusedTxId}
+              onClearFocusedTx={() => setFocusedTxId(null)}
               onRefresh={refreshData}
             />
           ) : activeTab === 'budgets' ? (
@@ -743,6 +846,7 @@ export function MissionControlShell({
           notifications={notifications}
           unreadCount={unreadNotifications}
           onClose={() => setShowNotifications(false)}
+          onSelectNotification={handleOpenNotification}
           onRefresh={async () => {
             await refreshData();
           }}
