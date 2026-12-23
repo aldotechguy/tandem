@@ -499,6 +499,7 @@ export const api = {
     title: string;
     category_id?: string | null;
     account_id?: string | null;
+    source_account_id?: string | null;
     month_key: string;
     occurred_at?: string;
     notes?: string;
@@ -543,7 +544,12 @@ export const api = {
     }),
   fundPartner: (
     userId: string,
-    body: { amount_cents: number; source: 'pool' | 'external'; month_key: string; note?: string },
+    body: {
+      amount_cents: number;
+      source: 'pool' | 'external' | 'my_wallet';
+      month_key: string;
+      note?: string;
+    },
   ) => queuedPost<{ wallet: Account }>(`/api/partners/${userId}/fund`, body, 'Wallet Fund'),
 
   getGoals: () => apiFetch<{ goals: GoalItem[] }>('/api/goals'),

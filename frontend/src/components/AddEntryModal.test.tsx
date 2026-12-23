@@ -49,4 +49,26 @@ describe('AddEntryModal Quick-Log Chips', () => {
     expect(screen.getByDisplayValue('SHOPRITE LEKKI')).toBeInTheDocument();
     expect(screen.getByLabelText('Entry date')).toHaveValue('2026-12-20');
   });
+
+  it('shows From My Wallet funding source when Fuel Camp Pool is selected', () => {
+    render(
+      <AddEntryModal
+        currency="NGN"
+        monthKey="2026-12"
+        currentUserId="u1"
+        accounts={[
+          { id: 'a1', name: 'Shared Pool', type: 'checking', currency: 'NGN', is_shared: 1, balance_cents: 0 },
+          { id: 'w1', name: "Ada's Wallet", type: 'checking', currency: 'NGN', owner_uid: 'u1', is_shared: 0, balance_cents: 20_000_00 },
+        ]}
+        budgets={[{ id: 'b2', name: 'Groceries & Food', bucket: 'needs', monthly_cap_cents: 200_000 }]}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Fuel Camp Pool/i }));
+    fireEvent.click(screen.getByRole('button', { name: /From My Wallet/i }));
+    fireEvent.change(screen.getByPlaceholderText('45,000'), { target: { value: '50000' } });
+    expect(screen.getByText(/balance negative/i)).toBeInTheDocument();
+  });
 });
