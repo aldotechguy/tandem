@@ -33,28 +33,34 @@ vi.mock('../lib/api', () => ({
 }));
 
 describe('NotificationDrawer', () => {
-  it('renders notifications feed and switches to Preferences tab', async () => {
+  it('renders notifications feed, handles click deep-link, and switches to Preferences tab', async () => {
+    const onSelect = vi.fn();
+    const sampleNotif = {
+      id: 'n1',
+      user_id: 'u1',
+      space_id: 's1',
+      type: 'daily_reminder' as const,
+      title: 'Time for your daily Campfire Log',
+      body: 'Keep your streak alive!',
+      is_read: 0,
+      target_url: '/?tab=ledger&action=quick-log',
+      created_at: '2026-12-22T19:00:00+00:00',
+    };
     render(
       <NotificationDrawer
-        notifications={[
-          {
-            id: 'n1',
-            user_id: 'u1',
-            space_id: 's1',
-            type: 'daily_reminder',
-            title: 'Time for your daily Campfire Log',
-            body: 'Keep your streak alive!',
-            is_read: 0,
-            created_at: '2026-12-22T19:00:00+00:00',
-          },
-        ]}
+        notifications={[sampleNotif]}
         unreadCount={1}
         onClose={vi.fn()}
         onRefresh={vi.fn().mockResolvedValue(undefined)}
+        onSelectNotification={onSelect}
       />,
     );
 
-    expect(screen.getByText(/Time for your daily Campfire Log/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByText(/Time for your daily Campfire Log/i));
+    await waitFor(() => {
+      expect(onSelect).toHaveBeenCalledWith(sampleNotif);
+    });
+
     fireEvent.click(screen.getByRole('button', { name: /Preferences/i }));
     await waitFor(() => {
       expect(screen.getByLabelText('Daily reminder time')).toHaveValue('20:00');

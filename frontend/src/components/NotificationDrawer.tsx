@@ -42,6 +42,7 @@ interface Props {
   unreadCount: number;
   onClose: () => void;
   onRefresh: () => Promise<void>;
+  onSelectNotification?: (notification: NotificationItem) => Promise<void> | void;
 }
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
@@ -61,6 +62,7 @@ export function NotificationDrawer({
   unreadCount,
   onClose,
   onRefresh,
+  onSelectNotification,
 }: Props) {
   const [tab, setTab] = useState<'feed' | 'settings'>('feed');
   const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
@@ -215,9 +217,17 @@ export function NotificationDrawer({
               </div>
             ) : (
               notifications.map((n) => (
-                <div
+                <button
                   key={n.id}
-                  className={`p-3 rounded-xl border text-xs ${
+                  type="button"
+                  onClick={async () => {
+                    if (!n.is_read) {
+                      await api.markNotificationsRead({ id: n.id }).catch(() => undefined);
+                      await onRefresh();
+                    }
+                    await onSelectNotification?.(n);
+                  }}
+                  className={`w-full text-left p-3 rounded-xl border text-xs transition hover:border-[#5E9E7A]/50 ${
                     n.is_read
                       ? 'bg-[#141311] border-[#2E2A24] text-[#A39B8F]'
                       : 'bg-[#24211D] border-[#D49A56]/30 text-[#F4EFE6]'
@@ -228,7 +238,7 @@ export function NotificationDrawer({
                   <div className="text-[10px] text-[#A39B8F]/80 mt-1 font-mono-num">
                     {formatLocalDateTime(n.created_at)}
                   </div>
-                </div>
+                </button>
               ))
             )}
           </div>

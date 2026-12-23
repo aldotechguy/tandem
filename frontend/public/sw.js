@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tandem-shell-v3';
+const CACHE_NAME = 'tandem-shell-v4';
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -101,6 +101,7 @@ self.addEventListener('notificationclick', (event) => {
       for (const client of clientsArr) {
         if ('focus' in client) {
           client.focus();
+          client.postMessage({ type: 'NOTIFICATION_CLICK', url: targetUrl });
           return;
         }
       }
