@@ -6,6 +6,7 @@ import json
 import uuid
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlencode
 
 from tandem.asgi_app import (
     APIError,
@@ -185,6 +186,32 @@ async def _get_or_create_notification_prefs(db: Database, user_id: str) -> dict:
     return created
 
 
+def _build_target_url(
+    *,
+    tab: str,
+    space_id: str | None = None,
+    month_key: str | None = None,
+    tx_id: str | None = None,
+    bill_id: str | None = None,
+    kudos_id: str | None = None,
+    action: str | None = None,
+) -> str:
+    params: dict[str, str] = {"tab": tab}
+    if space_id:
+        params["space"] = space_id
+    if month_key:
+        params["month"] = month_key
+    if tx_id:
+        params["tx"] = tx_id
+    if bill_id:
+        params["bill"] = bill_id
+    if kudos_id:
+        params["kudos"] = kudos_id
+    if action:
+        params["action"] = action
+    return f"/?{urlencode(params)}"
+
+
 async def _create_notification(
     db: Database,
     *,
@@ -193,15 +220,33 @@ async def _create_notification(
     notif_type: str,
     title: str,
     body: str,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
+    month_key: str | None = None,
+    target_url: str | None = None,
 ) -> dict:
     nid = str(uuid.uuid4())
     now = _now_iso()
     await db.execute(
         """
-        INSERT INTO notifications (id, user_id, space_id, type, title, body, is_read, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+        INSERT INTO notifications (
+            id, user_id, space_id, type, title, body, is_read,
+            entity_type, entity_id, month_key, target_url, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
         """,
-        (nid, user_id, space_id, notif_type, title, body, now),
+        (
+            nid,
+            user_id,
+            space_id,
+            notif_type,
+            title,
+            body,
+            entity_type,
+            entity_id,
+            month_key,
+            target_url,
+            now,
+        ),
     )
     return {
         "id": nid,
@@ -211,6 +256,10 @@ async def _create_notification(
         "title": title,
         "body": body,
         "is_read": 0,
+        "entity_type": entity_type,
+        "entity_id": entity_id,
+        "month_key": month_key,
+        "target_url": target_url,
         "created_at": now,
     }
 
@@ -223,6 +272,10 @@ async def _notify_space_partners(
     title: str,
     body: str,
     target_uid: str | None = None,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
+    month_key: str | None = None,
+    target_url: str | None = None,
 ) -> None:
     if target_uid and target_uid != actor_uid:
         recipients = [{"user_id": target_uid}]
@@ -243,6 +296,10 @@ async def _notify_space_partners(
             notif_type="partner_activity",
             title=title,
             body=body,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            month_key=month_key,
+            target_url=target_url,
         )
 
 
@@ -294,6 +351,12 @@ async def run_scheduled_notifications(
             now_utc=now,
         )
         if should_daily:
+            daily_url = _build_target_url(
+                tab="ledger",
+                space_id=space_id,
+                month_key=month_key,
+                action="quick-log",
+            )
             await _create_notification(
                 db,
                 user_id=uid,
@@ -301,12 +364,17 @@ async def run_scheduled_notifications(
                 notif_type="daily_reminder",
                 title="Time for your daily Campfire Log",
                 body="Keep your streak alive — log today's expenses or deposits in 10 seconds.",
+                entity_type="daily_reminder",
+                entity_id=local_date,
+                month_key=month_key,
+                target_url=daily_url,
             )
             push_res = await dispatch_push_to_user(
                 db,
                 user_id=uid,
                 title="Time for your daily Campfire Log",
                 body="Keep your streak alive — log today's expenses or deposits in 10 seconds.",
+                url=daily_url,
                 vapid_public_key=vapid_public_key,
                 vapid_private_key=vapid_private_key,
                 vapid_subject=vapid_subject,
@@ -336,6 +404,12 @@ async def run_scheduled_notifications(
                         (uid, alert_title, now.date().isoformat()),
                     )
                     if existing is None:
+                        bill_url = _build_target_url(
+                            tab="bills",
+                            space_id=space_id,
+                            month_key=month_key,
+                            bill_id=b["id"],
+                        )
                         await _create_notification(
                             db,
                             user_id=uid,
@@ -343,12 +417,17 @@ async def run_scheduled_notifications(
                             notif_type="bill_due",
                             title=alert_title,
                             body=f"Camp Upkeep bill due on day {b['due_day']} of {month_key}.",
+                            entity_type="bill",
+                            entity_id=b["id"],
+                            month_key=month_key,
+                            target_url=bill_url,
                         )
                         push_res = await dispatch_push_to_user(
                             db,
                             user_id=uid,
                             title=alert_title,
                             body=f"Camp Upkeep bill due on day {b['due_day']} of {month_key}.",
+                            url=bill_url,
                             vapid_public_key=vapid_public_key,
                             vapid_private_key=vapid_private_key,
                             vapid_subject=vapid_subject,
@@ -369,6 +448,11 @@ async def run_scheduled_notifications(
                 (uid, md_title, now.date().isoformat()),
             )
             if existing_md is None:
+                md_url = _build_target_url(
+                    tab="money-date",
+                    space_id=space_id,
+                    month_key=month_key,
+                )
                 await _create_notification(
                     db,
                     user_id=uid,
@@ -376,12 +460,17 @@ async def run_scheduled_notifications(
                     notif_type="money_date",
                     title=md_title,
                     body="Month-end is close! Wrap up your Money Date closeout together.",
+                    entity_type="money_date",
+                    entity_id=month_key,
+                    month_key=month_key,
+                    target_url=md_url,
                 )
                 push_res = await dispatch_push_to_user(
                     db,
                     user_id=uid,
                     title=md_title,
                     body="Month-end is close! Wrap up your Money Date closeout together.",
+                    url=md_url,
                     vapid_public_key=vapid_public_key,
                     vapid_private_key=vapid_private_key,
                     vapid_subject=vapid_subject,
@@ -439,6 +528,12 @@ async def run_scheduled_notifications(
                     "UPDATE bills SET last_paid_month_key = ? WHERE id = ?",
                     (month_key, b["id"]),
                 )
+                autopay_url = _build_target_url(
+                    tab="ledger",
+                    space_id=space_id,
+                    month_key=month_key,
+                    tx_id=tx_id,
+                )
                 await _create_notification(
                     db,
                     user_id=uid,
@@ -446,12 +541,17 @@ async def run_scheduled_notifications(
                     notif_type="bill_due",
                     title=f"Auto-paid: {b['title']}",
                     body=f"Recurring Camp Upkeep bill logged automatically for {month_key}.",
+                    entity_type="transaction",
+                    entity_id=tx_id,
+                    month_key=month_key,
+                    target_url=autopay_url,
                 )
                 push_res = await dispatch_push_to_user(
                     db,
                     user_id=uid,
                     title=f"Auto-paid: {b['title']}",
                     body=f"Recurring Camp Upkeep bill logged automatically for {month_key}.",
+                    url=autopay_url,
                     vapid_public_key=vapid_public_key,
                     vapid_private_key=vapid_private_key,
                     vapid_subject=vapid_subject,
@@ -1149,6 +1249,7 @@ def create_app(
             (amount_cents, now, wallet["id"]),
         )
         title = note or f"Wallet Fund ({source}) -> {target_member['display_name']}"
+        fund_tx_id = str(uuid.uuid4())
         await db.execute(
             """
             INSERT INTO transactions (
@@ -1157,7 +1258,7 @@ def create_app(
             ) VALUES (?, ?, 'transfer', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                str(uuid.uuid4()),
+                fund_tx_id,
                 space_id,
                 amount_cents,
                 currency,
@@ -1179,6 +1280,15 @@ def create_app(
             target_uid=target_uid,
             title=f"{user['display_name']} funded your wallet",
             body=title,
+            entity_type="transaction",
+            entity_id=fund_tx_id,
+            month_key=month_key,
+            target_url=_build_target_url(
+                tab="ledger",
+                space_id=space_id,
+                month_key=month_key,
+                tx_id=fund_tx_id,
+            ),
         )
         updated_wallet = await db.fetch_one("SELECT * FROM accounts WHERE id = ?", (wallet["id"],))
         return json_response({"wallet": updated_wallet})
@@ -1398,6 +1508,15 @@ def create_app(
             actor_uid=user["id"],
             title=f"{user['display_name']} logged {tx_type.replace('_', ' ')}",
             body=title,
+            entity_type="transaction",
+            entity_id=tx_id,
+            month_key=month_key,
+            target_url=_build_target_url(
+                tab="ledger",
+                space_id=space_id,
+                month_key=month_key,
+                tx_id=tx_id,
+            ),
         )
         return json_response({"transaction": tx}, status_code=201)
 
@@ -2551,6 +2670,13 @@ def create_app(
             target_uid=to_uid,
             title=f"High-Five from {user['display_name']}!",
             body=message,
+            entity_type="kudos",
+            entity_id=k_id,
+            target_url=_build_target_url(
+                tab="quests",
+                space_id=space_id,
+                kudos_id=k_id,
+            ),
         )
         return json_response({"kudos": k}, status_code=201)
 
@@ -2820,7 +2946,8 @@ def create_app(
         space_id = await _require_active_space_id(user, require_open=True)
         tx_id = req.params["tx_id"]
         tx = await db.fetch_one(
-            "SELECT id, title, actor_uid FROM transactions WHERE id = ? AND space_id = ?",
+            "SELECT id, title, actor_uid, month_key FROM transactions "
+            "WHERE id = ? AND space_id = ?",
             (tx_id, space_id),
         )
         if tx is None:
@@ -2857,6 +2984,15 @@ def create_app(
                     target_uid=tx["actor_uid"],
                     title=f"{user['display_name']} reacted {emoji}",
                     body=f"On your Campfire Log: {tx['title']}",
+                    entity_type="transaction",
+                    entity_id=tx_id,
+                    month_key=tx.get("month_key"),
+                    target_url=_build_target_url(
+                        tab="ledger",
+                        space_id=space_id,
+                        month_key=tx.get("month_key"),
+                        tx_id=tx_id,
+                    ),
                 )
 
         reactions = await db.fetch_all(
@@ -2871,7 +3007,8 @@ def create_app(
         space_id = await _require_active_space_id(user, require_open=True)
         tx_id = req.params["tx_id"]
         tx = await db.fetch_one(
-            "SELECT id, title, actor_uid FROM transactions WHERE id = ? AND space_id = ?",
+            "SELECT id, title, actor_uid, month_key FROM transactions "
+            "WHERE id = ? AND space_id = ?",
             (tx_id, space_id),
         )
         if tx is None:
@@ -2904,6 +3041,15 @@ def create_app(
                 target_uid=tx["actor_uid"],
                 title=f"{user['display_name']} commented on {tx['title']}",
                 body=body,
+                entity_type="transaction",
+                entity_id=tx_id,
+                month_key=tx.get("month_key"),
+                target_url=_build_target_url(
+                    tab="ledger",
+                    space_id=space_id,
+                    month_key=tx.get("month_key"),
+                    tx_id=tx_id,
+                ),
             )
         return json_response({"comment": comment}, status_code=201)
 
