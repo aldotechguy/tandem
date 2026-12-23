@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { CalendarDays, Plus } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarDays, Plus } from 'lucide-react';
+import { getTxDirectionMeta } from '../lib/txStyle';
 import type {
   BillItem,
   DebtItem,
@@ -302,19 +303,34 @@ export function BasecampCalendar({
           <div className="space-y-2 text-xs">
             {showCashflow &&
               selectedEvents.transactions.map((tx) => {
-                const isInflow = tx.type === 'pool_deposit' || tx.type === 'venture_return';
+                const meta = getTxDirectionMeta(tx.type);
+                const DirectionIcon =
+                  meta.direction === 'credit'
+                    ? ArrowDownLeft
+                    : meta.direction === 'transfer'
+                      ? ArrowLeftRight
+                      : ArrowUpRight;
                 return (
                   <div
                     key={tx.id}
-                    className="flex items-center justify-between p-2.5 rounded-xl bg-[#141311] border border-[#2E2A24]"
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#141311] border border-[#2E2A24]"
                   >
-                    <span>{tx.title}</span>
-                    <span
-                      className={`font-mono-num font-semibold ${
-                        isInflow ? 'text-[#72B58F]' : 'text-[#F4EFE6]'
-                      }`}
-                    >
-                      {isInflow ? '+' : '-'}
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        aria-label={meta.label}
+                        className={`h-6 w-6 rounded-full flex items-center justify-center shrink-0 ${meta.badgeClass}`}
+                      >
+                        <DirectionIcon className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="truncate">{tx.title}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full border text-[10px] font-medium shrink-0 ${meta.pillClass}`}
+                      >
+                        {meta.label}
+                      </span>
+                    </div>
+                    <span className={`font-mono-num font-semibold shrink-0 ${meta.amountClass}`}>
+                      {meta.sign}
                       {formatCurrency(tx.amount_cents, currency)}
                     </span>
                   </div>

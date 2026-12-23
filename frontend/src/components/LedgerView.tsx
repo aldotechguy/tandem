@@ -1,5 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Download, History, MessageCircle, Paperclip, Pencil, Search } from 'lucide-react';
+import {
+  ArrowDownLeft,
+  ArrowLeftRight,
+  ArrowUpRight,
+  Download,
+  History,
+  MessageCircle,
+  Paperclip,
+  Pencil,
+  Search,
+} from 'lucide-react';
+import { getTxDirectionMeta } from '../lib/txStyle';
 import {
   api,
   type Account,
@@ -171,7 +182,13 @@ export function LedgerView({
               </div>
               <div className="divide-y divide-[#2E2A24]">
                 {items.map((tx) => {
-                  const isInflow = tx.type === 'pool_deposit' || tx.type === 'venture_return';
+                  const meta = getTxDirectionMeta(tx.type);
+                  const DirectionIcon =
+                    meta.direction === 'credit'
+                      ? ArrowDownLeft
+                      : meta.direction === 'transfer'
+                        ? ArrowLeftRight
+                        : ArrowUpRight;
                   const canEdit = !tx.actor_uid || !currentUserId || tx.actor_uid === currentUserId;
                   const catName = budgets.find((b) => b.id === tx.category_id)?.name;
                   return (
@@ -188,13 +205,11 @@ export function LedgerView({
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <span
-                          className={`h-8 w-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
-                            isInflow
-                              ? 'bg-[#5E9E7A]/15 text-[#72B58F]'
-                              : 'bg-[#24211D] text-[#A39B8F]'
-                          }`}
+                          aria-label={meta.label}
+                          title={meta.label}
+                          className={`h-8 w-8 rounded-full flex items-center justify-center shrink-0 ${meta.badgeClass}`}
                         >
-                          {tx.title.slice(0, 1).toUpperCase()}
+                          <DirectionIcon className="h-4 w-4" />
                         </span>
                         <div className="min-w-0">
                           <div className="font-medium truncate flex items-center gap-1.5">
@@ -207,6 +222,11 @@ export function LedgerView({
                             )}
                           </div>
                           <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[#A39B8F]">
+                            <span
+                              className={`px-2 py-0.5 rounded-full border font-medium ${meta.pillClass}`}
+                            >
+                              {meta.label}
+                            </span>
                             <span className="px-2 py-0.5 rounded-full bg-[#24211D] border border-[#2E2A24] capitalize">
                               {catName || tx.type.replace('_', ' ')}
                             </span>
@@ -214,12 +234,8 @@ export function LedgerView({
                         </div>
                       </div>
                       <div className="flex items-center gap-2.5 shrink-0">
-                        <div
-                          className={`font-mono-num font-semibold ${
-                            isInflow ? 'text-[#72B58F]' : 'text-[#F4EFE6]'
-                          }`}
-                        >
-                          {isInflow ? '+' : '-'}
+                        <div className={`font-mono-num font-semibold ${meta.amountClass}`}>
+                          {meta.sign}
                           {formatCurrency(tx.amount_cents, currency)}
                         </div>
                         {canEdit ? (
