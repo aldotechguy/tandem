@@ -305,6 +305,10 @@ export interface NotificationItem {
   title: string;
   body: string;
   is_read: number;
+  entity_type?: string | null;
+  entity_id?: string | null;
+  month_key?: string | null;
+  target_url?: string | null;
   created_at: string;
 }
 
