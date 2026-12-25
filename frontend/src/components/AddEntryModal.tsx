@@ -50,12 +50,28 @@ export function AddEntryModal({
     ? accounts.find((a) => a.owner_uid === currentUserId)
     : undefined;
   const [accountId, setAccountId] = useState(sharedPoolAcct?.id ?? '');
+  const [accountManuallySelected, setAccountManuallySelected] = useState(false);
   const [depositSource, setDepositSource] = useState<'external' | 'my_wallet'>('external');
   const [showAlertParser, setShowAlertParser] = useState(false);
   const [alertText, setAlertText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const amountCentsPreview = parseMajorToCents(amount);
+  const autoAccountId =
+    type === 'expense' &&
+    myWalletAcct &&
+    amountCentsPreview > 0 &&
+    myWalletAcct.balance_cents >= amountCentsPreview
+      ? myWalletAcct.id
+      : (sharedPoolAcct?.id ?? '');
+  const activeAccountId =
+    accountManuallySelected || type !== 'expense' ? accountId : autoAccountId;
+  const showPoolLowWarning =
+    type === 'expense' &&
+    Boolean(sharedPoolAcct) &&
+    activeAccountId === sharedPoolAcct?.id &&
+    amountCentsPreview > 0 &&
+    amountCentsPreview > (sharedPoolAcct?.balance_cents ?? 0);
   const willOverdrawWallet =
     type === 'pool_deposit' &&
     depositSource === 'my_wallet' &&
@@ -107,8 +123,8 @@ export function AddEntryModal({
     try {
       const targetAcctId =
         type === 'pool_deposit' && depositSource === 'my_wallet'
-          ? sharedPoolAcct?.id || accountId || null
-          : accountId || null;
+          ? sharedPoolAcct?.id || activeAccountId || null
+          : activeAccountId || null;
       const res = await api.createTransaction({
         type,
         amount_cents: amountCents,
@@ -306,11 +322,18 @@ export function AddEntryModal({
           )}
 
           {accounts.length > 0 && !(type === 'pool_deposit' && depositSource === 'my_wallet') && (
-            <div>
-              <label className="block text-xs text-[#A39B8F] mb-1">Account</label>
+            <div className="space-y-2">
+              <label htmlFor="entry-account-select" className="block text-xs text-[#A39B8F]">
+                Account
+              </label>
               <select
-                value={accountId}
-                onChange={(e) => setAccountId(e.target.value)}
+                id="entry-account-select"
+                aria-label="Account"
+                value={activeAccountId}
+                onChange={(e) => {
+                  setAccountManuallySelected(true);
+                  setAccountId(e.target.value);
+                }}
                 className="w-full bg-[#141311] border border-[#2E2A24] rounded-xl px-3 py-3 text-sm focus:outline-none focus:border-[#5E9E7A]"
               >
                 {accounts.map((a) => (
@@ -319,6 +342,16 @@ export function AddEntryModal({
                   </option>
                 ))}
               </select>
+              {showPoolLowWarning && sharedPoolAcct && (
+                <div
+                  role="status"
+                  className="p-2.5 rounded-xl bg-[#D49A56]/10 border border-[#D49A56]/30 text-[11px] text-[#E0AD6E]"
+                >
+                  Heads up: Shared Pool only has{' '}
+                  {formatCurrency(sharedPoolAcct.balance_cents, currency)} available for this{' '}
+                  {formatCurrency(amountCentsPreview, currency)} expense.
+                </div>
+              )}
             </div>
           )}
 
